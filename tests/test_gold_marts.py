@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from fakes import trip_row
 from spark_frames import DAY, silver_frame
-from taxi_pipeline.gold.marts import agg_daily, agg_zone_daily
+from taxi_pipeline.gold.marts import agg_daily, agg_hourly, agg_payment_daily, agg_zone_daily
 from taxi_pipeline.gold.zones import zone_frame
 
 DAY_2 = date(2023, 1, 3)
@@ -141,3 +141,38 @@ def test_zone_mart_keeps_the_shared_metrics(spark):
         "trip_share",
     ]
     assert zones.columns[5:] == daily.columns[1:]
+
+
+def test_hourly_mart_buckets_by_pickup_hour(spark):
+    rows = [
+        trip_row("a", trip_start_timestamp="2023-01-02T00:00:00.000"),
+        trip_row("b", trip_start_timestamp="2023-01-02T10:59:59.999"),
+        trip_row("c", trip_start_timestamp="2023-01-02T10:00:00.000"),
+        trip_row("d", trip_start_timestamp="2023-01-02T23:30:00.000"),
+    ]
+
+    hourly = agg_hourly(silver_frame(spark, rows))
+
+    assert {row["pickup_hour"]: row["trips"] for row in hourly.collect()} == {0: 1, 10: 2, 23: 1}
+    assert hourly.columns[:2] == ["trip_date", "pickup_hour"]
+
+
+def test_payment_mart_groups_missing_payment_types(spark):
+    rows = [
+        trip_row("a", payment_type="Cash"),
+        trip_row("b", payment_type="Credit Card", tips="6.00", trip_total="27.00"),
+        trip_row("c", payment_type="Credit Card"),
+        trip_row("d", payment_type=""),
+    ]
+
+    payments = {
+        row["payment_type"]: row.asDict()
+        for row in agg_payment_daily(silver_frame(spark, rows)).collect()
+    }
+
+    assert {name: row["trips"] for name, row in payments.items()} == {
+        "Cash": 1,
+        "Credit Card": 2,
+        "Unknown": 1,
+    }
+    assert payments["Credit Card"]["tips_usd"] == Decimal("10.00")

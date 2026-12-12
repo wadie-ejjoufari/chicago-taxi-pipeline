@@ -71,3 +71,13 @@ def agg_zone_daily(silver: DataFrame, zones: DataFrame) -> DataFrame:
         (F.col("trips") / F.sum("trips").over(day)).alias("trip_share"),
         *[name for name in by_zone.columns if name not in ("trip_date", "pickup_community_area")],
     )
+
+
+def agg_hourly(silver: DataFrame) -> DataFrame:
+    with_hour = silver.withColumn("pickup_hour", F.hour("trip_start_timestamp"))
+    return aggregate(with_hour, ["trip_date", "pickup_hour"])
+
+
+def agg_payment_daily(silver: DataFrame) -> DataFrame:
+    payment = F.coalesce(F.col("payment_type"), F.lit("Unknown"))
+    return aggregate(silver.withColumn("payment_type", payment), ["trip_date", "payment_type"])
