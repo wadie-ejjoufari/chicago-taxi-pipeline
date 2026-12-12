@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ---------------------------------------------------------------------------
+# Project-specific rules (chicago-taxi-pipeline)
+# ---------------------------------------------------------------------------
+
+# Spark local artefacts
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Airflow local artefacts
+logs/
+airflow.db
+airflow-webserver.pid
+
+# Local data: the lake lives in the object store, never in git
+data/*
+!data/sample/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
