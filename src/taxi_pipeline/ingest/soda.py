@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import random
 import time
@@ -89,6 +90,7 @@ class SodaClient:
         app_token: str | None = None,
         page_size: int = 50_000,
         timeout_seconds: float = 120.0,
+        count_timeout_seconds: float = 60.0,
         max_attempts: int = 5,
         backoff_seconds: float = 2.0,
         max_backoff_seconds: float = 60.0,
@@ -102,6 +104,7 @@ class SodaClient:
         self._base_url = base_url.rstrip("/")
         self._page_size = page_size
         self._timeout = timeout_seconds
+        self._count_timeout = count_timeout_seconds
         self._max_attempts = max_attempts
         self._backoff = backoff_seconds
         self._max_backoff = max_backoff_seconds
@@ -109,6 +112,14 @@ class SodaClient:
         self._session = session or requests.Session()
         if app_token:
             self._session.headers["X-App-Token"] = app_token
+
+    def count_day(self, day: date) -> int:
+        params = {"$select": "count(*) AS n", "$where": day_filter(day)}
+        text = self._get("json", params, self._count_timeout)
+        try:
+            return int(json.loads(text)[0]["n"])
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise SodaError(f"unexpected count(*) response: {text[:200]}") from exc
 
     def iter_day_pages(self, day: date) -> Iterator[Page]:
         index = 0
@@ -120,19 +131,19 @@ class SodaClient:
                 "$limit": str(self._page_size),
                 "$offset": str(index * self._page_size),
             }
-            text = self._get_csv(params)
+            text = self._get("csv", params, self._timeout)
             rows = count_csv_rows(text)
             yield Page(day=day, index=index, rows=rows, text=text)
             if rows < self._page_size:
                 return
             index += 1
 
-    def _get_csv(self, params: dict[str, str]) -> str:
-        url = f"{self._base_url}.csv"
+    def _get(self, fmt: str, params: dict[str, str], timeout: float) -> str:
+        url = f"{self._base_url}.{fmt}"
         for attempt in range(1, self._max_attempts + 1):
             last = attempt == self._max_attempts
             try:
-                response = self._session.get(url, params=params, timeout=self._timeout)
+                response = self._session.get(url, params=params, timeout=timeout)
             except RETRYABLE_ERRORS as exc:
                 if last:
                     raise SodaError(
