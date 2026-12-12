@@ -42,6 +42,20 @@ services:
       retries: 20
       start_period: 10s
 
+  minio-init:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      LAKE_BUCKET: ${LAKE_BUCKET:-lake}
+    entrypoint: ["/bin/sh", "/scripts/create-bucket.sh"]
+    volumes:
+      - ./docker/minio/create-bucket.sh:/scripts/create-bucket.sh:ro
+
 volumes:
   postgres-data:
   minio-data:
