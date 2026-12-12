@@ -1,31 +1,16 @@
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 
 import pytest
-from pyspark.sql.types import DateType, StringType, StructField, StructType
 
 from fakes import trip_row
-from taxi_pipeline.ingest.soda import SODA_COLUMNS
-from taxi_pipeline.silver.schema import RAW_SCHEMA, TYPED_COLUMNS
+from spark_frames import DAY, RAW_INPUT_SCHEMA, raw_frame
+from taxi_pipeline.silver.schema import TYPED_COLUMNS
 from taxi_pipeline.silver.transform import FLAG_COLUMNS, LINEAGE_COLUMNS, to_silver
-
-DAY = date(2023, 1, 2)
-INPUT_SCHEMA = StructType(
-    RAW_SCHEMA.fields
-    + [
-        StructField("trip_date", DateType()),
-        StructField("bronze_attempt_id", StringType()),
-        StructField("source_file", StringType()),
-    ]
-)
 
 
 def run(spark, rows, *, attempt="a1", source="page-00000.csv"):
-    records = []
-    for row in rows:
-        lineage = (row.pop("_date", DAY), row.pop("_attempt", attempt), row.pop("_source", source))
-        records.append(tuple(row[name] for name in SODA_COLUMNS) + lineage)
-    frames = to_silver(spark.createDataFrame(records, INPUT_SCHEMA))
+    frames = to_silver(raw_frame(spark, rows, attempt=attempt, source=source))
     clean = [row.asDict() for row in frames.clean.collect()]
     rejected = [row.asDict() for row in frames.rejected.collect()]
     return clean, rejected
@@ -51,7 +36,7 @@ def test_valid_trip_is_typed(spark):
 
 
 def test_clean_columns_are_typed_flags_and_lineage(spark):
-    frames = to_silver(spark.createDataFrame([], INPUT_SCHEMA))
+    frames = to_silver(spark.createDataFrame([], RAW_INPUT_SCHEMA))
 
     assert frames.clean.columns == [
         *TYPED_COLUMNS,
