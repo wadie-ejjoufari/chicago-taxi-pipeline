@@ -29,6 +29,7 @@ x-airflow-common: &airflow-common
     ANALYTICS_DB_NAME: ${ANALYTICS_DB_NAME:-analytics}
     ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-analytics}
     ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
+    BI_DB_USER: ${BI_DB_USER:-bi_reader}
     PYTHONPATH: /opt/airflow/src
   volumes:
     - airflow-logs:/opt/airflow/logs
@@ -46,6 +47,8 @@ services:
       ANALYTICS_DB_NAME: ${ANALYTICS_DB_NAME:-analytics}
       ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-analytics}
       ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
+      BI_DB_USER: ${BI_DB_USER:-bi_reader}
+      BI_DB_PASSWORD: ${BI_DB_PASSWORD:-bi_reader}
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:

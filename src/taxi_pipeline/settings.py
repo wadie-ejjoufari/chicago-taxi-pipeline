@@ -72,6 +72,7 @@ class AnalyticsDbSettings:
     dbname: str
     user: str
     password: str = field(repr=False)
+    reader_user: str = "bi_reader"
 
     def __post_init__(self) -> None:
         if not 1 <= self.port <= 65535:
@@ -127,5 +128,6 @@ class Settings:
                 dbname=get("ANALYTICS_DB_NAME", "analytics"),
                 user=get("ANALYTICS_DB_USER", "analytics"),
                 password=get("ANALYTICS_DB_PASSWORD", "analytics"),
+                reader_user=get("BI_DB_USER", "bi_reader"),
             ),
         )
