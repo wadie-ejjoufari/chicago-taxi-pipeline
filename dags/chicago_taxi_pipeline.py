@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta
+
+from airflow.decorators import dag, task
+from airflow.exceptions import AirflowFailException
+from airflow.models.param import Param
+
+DEFAULT_START = "2023-01-01"
+DEFAULT_END = "2023-04-01"
+MAX_DAYS = 366
+PARALLEL_DOWNLOADS = 4
+
+log = logging.getLogger(__name__)
+
+
+@dag(
+    dag_id="chicago_taxi_pipeline",
+    schedule=None,
+    start_date=datetime(2023, 1, 1),
+    catchup=False,
+    max_active_runs=1,
+    tags=["taxi"],
+    params={
+        "start_date": Param(DEFAULT_START, type="string", format="date"),
+        "end_date": Param(DEFAULT_END, type="string", format="date", description="exclusive"),
+        "force_download": Param(False, type="boolean"),
+    },
+    default_args={
+        "retries": 2,
+        "retry_delay": timedelta(seconds=30),
+        "retry_exponential_backoff": True,
+    },
+)
+def chicago_taxi_pipeline():
+    @task(retries=0)
+    def plan_days(params: dict | None = None) -> list[str]:
+        try:
+            start = date.fromisoformat(params["start_date"])
+            end = date.fromisoformat(params["end_date"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AirflowFailException(f"invalid start_date/end_date params: {exc}") from exc
+        if end <= start:
+            raise AirflowFailException(f"end_date {end} must be after start_date {start}")
+        span = (end - start).days
+        if span > MAX_DAYS:
+            raise AirflowFailException(f"window of {span} days exceeds the {MAX_DAYS}-day limit")
+        days = [(start + timedelta(days=offset)).isoformat() for offset in range(span)]
+        log.info("planned %d day(s): %s .. %s", len(days), days[0], days[-1])
+        return days
+
+    @task(max_active_tis_per_dagrun=PARALLEL_DOWNLOADS, execution_timeout=timedelta(minutes=20))
+    def ingest_bronze_day(day: str, params: dict | None = None) -> dict:
+        from dataclasses import asdict
+
+        from taxi_pipeline.ingest.bronze import ingest_day
+        from taxi_pipeline.ingest.soda import SodaClient, SodaSchemaError
+        from taxi_pipeline.settings import Settings
+        from taxi_pipeline.storage import S3Store
+
+        settings = Settings.from_env()
+        try:
+            result = ingest_day(
+                date.fromisoformat(day),
+                SodaClient.from_settings(settings.soda),
+                S3Store(settings.s3),
+                force=bool(params.get("force_download", False)),
+            )
+        except SodaSchemaError as exc:
+            raise AirflowFailException(str(exc)) from exc
+        return asdict(result)
+
+    @task
+    def bronze_summary(results: list[dict]) -> dict:
+        results = list(results)
+        summary = {
+            "days": len(results),
+            "rows": sum(r["rows"] for r in results),
+            "ingested": sum(r["status"] == "ingested" for r in results),
+            "skipped": sum(r["status"] == "skipped" for r in results),
+        }
+        log.info("bronze summary: %s", summary)
+        return summary
+
+    bronze_summary(ingest_bronze_day.expand(day=plan_days()))
+
+
+chicago_taxi_pipeline()

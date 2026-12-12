@@ -16,9 +16,46 @@ def test_dags_import_without_errors(dag_bag):
 
 
 def test_expected_dags_are_loaded(dag_bag):
-    assert "smoke_spark_s3" in dag_bag.dags
+    assert {"smoke_spark_s3", "chicago_taxi_pipeline"} <= set(dag_bag.dags)
 
 
 def test_dags_do_not_catch_up(dag_bag):
     for dag_id, dag in dag_bag.dags.items():
         assert dag.catchup is False, dag_id
+
+
+def test_pipeline_defaults_to_q1_2023(dag_bag):
+    params = dag_bag.dags["chicago_taxi_pipeline"].params
+
+    assert params["start_date"] == "2023-01-01"
+    assert params["end_date"] == "2023-04-01"
+    assert params["force_download"] is False
+
+
+def plan(dag_bag, start, end):
+    task = dag_bag.dags["chicago_taxi_pipeline"].get_task("plan_days")
+    return task.python_callable(params={"start_date": start, "end_date": end})
+
+
+def test_plan_days_is_end_exclusive(dag_bag):
+    assert plan(dag_bag, "2023-01-30", "2023-02-02") == ["2023-01-30", "2023-01-31", "2023-02-01"]
+
+
+def test_default_window_has_90_days(dag_bag):
+    assert len(plan(dag_bag, "2023-01-01", "2023-04-01")) == 90
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        ("2023-01-05", "2023-01-02"),
+        ("2023-01-02", "2023-01-02"),
+        ("2023-13-01", "2023-01-02"),
+        ("2022-01-01", "2023-06-01"),
+    ],
+)
+def test_plan_days_rejects_bad_windows(dag_bag, start, end):
+    from airflow.exceptions import AirflowFailException
+
+    with pytest.raises(AirflowFailException):
+        plan(dag_bag, start, end)

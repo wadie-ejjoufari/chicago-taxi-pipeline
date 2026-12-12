@@ -65,3 +65,38 @@ def test_settings_are_immutable():
 
     with pytest.raises(dataclasses.FrozenInstanceError):
         settings.s3.bucket = "other"
+
+
+def test_soda_defaults():
+    soda = Settings.from_env({}).soda
+
+    assert soda.base_url == "https://data.cityofchicago.org/resource/wrvz-psew"
+    assert soda.app_token == ""
+    assert soda.page_size == 50_000
+    assert soda.timeout_seconds == 120
+    assert soda.count_timeout_seconds == 60
+    assert soda.max_attempts == 5
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("SODA_BASE_URL", "data.cityofchicago.org"),
+        ("SODA_PAGE_SIZE", "0"),
+        ("SODA_PAGE_SIZE", "60000"),
+        ("SODA_PAGE_SIZE", "lots"),
+        ("SODA_TIMEOUT_SECONDS", "-1"),
+        ("SODA_COUNT_TIMEOUT_SECONDS", "0"),
+        ("SODA_MAX_ATTEMPTS", "0"),
+    ],
+)
+def test_invalid_soda_values_are_rejected(name, value):
+    with pytest.raises(SettingsError, match=name):
+        Settings.from_env({name: value})
+
+
+def test_soda_app_token_is_optional_and_hidden():
+    settings = Settings.from_env({"SODA_APP_TOKEN": "token-789"})
+
+    assert settings.soda.app_token == "token-789"
+    assert "token-789" not in repr(settings)
