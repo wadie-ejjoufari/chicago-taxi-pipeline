@@ -30,9 +30,10 @@ METRIC_COLUMNS: tuple[tuple[str, str], ...] = (
 class Catalog:
     mart: str = "mart"
     ops: str = "ops"
+    bi: str = "bi"
 
     def __post_init__(self) -> None:
-        for schema in (self.mart, self.ops):
+        for schema in (self.mart, self.ops, self.bi):
             if not IDENTIFIER.fullmatch(schema):
                 raise ValueError(f"invalid schema name: {schema!r}")
 
