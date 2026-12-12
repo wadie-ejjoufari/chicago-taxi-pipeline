@@ -113,6 +113,10 @@ class SodaClient:
         if app_token:
             self._session.headers["X-App-Token"] = app_token
 
+    @property
+    def base_url(self) -> str:
+        return self._base_url
+
     def count_day(self, day: date) -> int:
         params = {"$select": "count(*) AS n", "$where": day_filter(day)}
         text = self._get("json", params, self._count_timeout)
