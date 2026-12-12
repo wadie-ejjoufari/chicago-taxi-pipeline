@@ -1,4 +1,3 @@
-import os
 from datetime import datetime
 
 from airflow.decorators import dag, task
@@ -16,26 +15,13 @@ ROWS = 1000
 def smoke_spark_s3():
     @task
     def spark_s3_roundtrip() -> int:
-        from pyspark.sql import SparkSession
+        from taxi_pipeline.settings import Settings
+        from taxi_pipeline.spark import build_spark
 
-        spark = (
-            SparkSession.builder.master("local[*]")
-            .appName("smoke_spark_s3")
-            .config("spark.ui.enabled", "false")
-            .config("spark.driver.memory", "1g")
-            .config("spark.hadoop.fs.s3a.endpoint", os.environ["S3_ENDPOINT_URL"])
-            .config("spark.hadoop.fs.s3a.access.key", os.environ["S3_ACCESS_KEY"])
-            .config("spark.hadoop.fs.s3a.secret.key", os.environ["S3_SECRET_KEY"])
-            .config("spark.hadoop.fs.s3a.path.style.access", "true")
-            .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
-            .config(
-                "spark.hadoop.fs.s3a.aws.credentials.provider",
-                "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider",
-            )
-            .getOrCreate()
-        )
+        settings = Settings.from_env()
+        spark = build_spark(settings, "smoke_spark_s3")
         try:
-            path = f"s3a://{os.environ['LAKE_BUCKET']}/_smoke/spark_s3"
+            path = f"s3a://{settings.s3.bucket}/_smoke/spark_s3"
             spark.range(ROWS).write.mode("overwrite").parquet(path)
             count = spark.read.parquet(path).count()
             if count != ROWS:
