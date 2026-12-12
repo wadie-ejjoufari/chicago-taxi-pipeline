@@ -13,6 +13,7 @@ def build_spark(settings: Settings, app_name: str) -> SparkSession:
         .config("spark.driver.memory", settings.spark.driver_memory)
         .config("spark.ui.enabled", "false")
         .config("spark.sql.session.timeZone", "UTC")
+        .config("spark.sql.ansi.enabled", "false")
         .config("spark.hadoop.fs.s3a.endpoint", s3.endpoint_url)
         .config("spark.hadoop.fs.s3a.access.key", s3.access_key)
         .config("spark.hadoop.fs.s3a.secret.key", s3.secret_key)
