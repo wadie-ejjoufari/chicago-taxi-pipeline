@@ -8,6 +8,7 @@ FORCE ?= false
 AIRFLOW_ADMIN_USER ?= admin
 AIRFLOW_ADMIN_PASSWORD ?= admin
 AIRFLOW_WEBSERVER_HOST_PORT ?= 8080
+DASHBOARD_HOST_PORT ?= 8501
 ANALYTICS_DB_NAME ?= analytics
 ANALYTICS_DB_USER ?= analytics
 SERVICE ?=
@@ -33,6 +34,7 @@ run: up ## run the pipeline on START..END (default Q1 2023, END exclusive, FORCE
 		-e AIRFLOW_UI_URL="http://localhost:$(AIRFLOW_WEBSERVER_HOST_PORT)" \
 		airflow-webserver python -m taxi_pipeline.trigger \
 		--start $(START) --end $(END) $(if $(filter true,$(FORCE)),--force,)
+	@echo "dashboard: http://localhost:$(DASHBOARD_HOST_PORT)"
 
 quick: ## run the pipeline on the first week of 2023 only
 	$(MAKE) run START=2023-01-01 END=2023-01-08

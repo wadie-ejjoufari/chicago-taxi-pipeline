@@ -147,7 +147,11 @@ def chicago_taxi_pipeline():
         conn = connect(settings.analytics_db)
         try:
             return run_publish(
-                S3Store(settings.s3), conn, [date.fromisoformat(day) for day in days], run_id
+                S3Store(settings.s3),
+                conn,
+                [date.fromisoformat(day) for day in days],
+                run_id,
+                reader=settings.analytics_db.reader_user,
             )
         except (PublishError, psycopg2.IntegrityError, psycopg2.DataError) as exc:
             raise AirflowFailException(str(exc)) from exc

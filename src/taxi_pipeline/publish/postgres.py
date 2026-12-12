@@ -15,6 +15,7 @@ from psycopg2.extras import Json, execute_values
 
 from taxi_pipeline import lake
 from taxi_pipeline.gold.job import table_prefix
+from taxi_pipeline.publish.semantic import semantic_statements
 from taxi_pipeline.publish.tables import MARTS, Catalog, MartTable, ddl
 from taxi_pipeline.settings import AnalyticsDbSettings
 from taxi_pipeline.storage import ObjectStore
@@ -79,6 +80,16 @@ def _check_columns(cur: Cursor, catalog: Catalog) -> None:
             )
 
 
+def _create_views(cur: Cursor, catalog: Catalog, reader: str | None) -> None:
+    if reader is not None:
+        cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (reader,))
+        if cur.fetchone() is None:
+            log.warning("role %s does not exist; bi views are not granted to it", reader)
+            reader = None
+    for statement, params in semantic_statements(catalog, reader):
+        cur.execute(statement, params or None)
+
+
 def _insert(cur: Cursor, target: str, table: MartTable, rows: list[dict], suffix: str = "") -> None:
     columns = table.column_names
     values = [tuple(row[name] for name in columns) for row in rows]
@@ -113,6 +124,7 @@ def publish(
     days: Sequence[date],
     run_id: str,
     reports: Sequence[dict] = (),
+    reader: str | None = None,
 ) -> dict[str, int]:
     days = sorted(days)
     if not days:
@@ -123,6 +135,7 @@ def publish(
         for statement in ddl(catalog):
             cur.execute(statement)
         _check_columns(cur, catalog)
+        _create_views(cur, catalog, reader)
 
         for table in MARTS:
             rows = tables[table.name]
@@ -163,7 +176,7 @@ def publish(
             " published_at = now()",
             (run_id, days[0], days[-1] + timedelta(days=1), Json(counts)),
         )
-    log.info("published %s to %s: %s", run_id, catalog.mart, counts)
+    log.info("published %s to %s and %s: %s", run_id, catalog.mart, catalog.bi, counts)
     return counts
 
 
@@ -173,6 +186,8 @@ def run_publish(
     days: Sequence[date],
     run_id: str,
     catalog: Catalog | None = None,
+    reader: str | None = None,
 ) -> dict[str, int]:
     tables = {table.name: read_gold_table(store, table, days) for table in MARTS}
-    return publish(conn, catalog or Catalog(), tables, days, run_id, read_reports(store, run_id))
+    reports = read_reports(store, run_id)
+    return publish(conn, catalog or Catalog(), tables, days, run_id, reports, reader)

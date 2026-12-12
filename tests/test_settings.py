@@ -105,12 +105,13 @@ def test_soda_app_token_is_optional_and_hidden():
 def test_analytics_db_defaults_match_compose_defaults():
     db = Settings.from_env({}).analytics_db
 
-    assert (db.host, db.port, db.dbname, db.user, db.password) == (
+    assert (db.host, db.port, db.dbname, db.user, db.password, db.reader_user) == (
         "postgres",
         5432,
         "analytics",
         "analytics",
         "analytics",
+        "bi_reader",
     )
 
 
@@ -122,6 +123,7 @@ def test_analytics_db_defaults_match_compose_defaults():
         ("ANALYTICS_DB_PORT", "pg"),
         ("ANALYTICS_DB_HOST", ""),
         ("ANALYTICS_DB_PASSWORD", " "),
+        ("BI_DB_USER", ""),
     ],
 )
 def test_invalid_analytics_db_values_are_rejected(name, value):
