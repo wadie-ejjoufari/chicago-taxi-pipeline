@@ -1,5 +1,15 @@
 name: chicago-taxi
 
+x-airflow-common: &airflow-common
+  image: chicago-taxi-airflow:local
+  build:
+    context: docker/airflow
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
+  volumes:
+    - airflow-logs:/opt/airflow/logs
+
 services:
   postgres:
     image: postgres:16.16-alpine
@@ -56,6 +66,21 @@ services:
     volumes:
       - ./docker/minio/create-bucket.sh:/scripts/create-bucket.sh:ro
 
+  airflow-init:
+    <<: *airflow-common
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-admin}
+    command: version
+
 volumes:
   postgres-data:
   minio-data:
+  airflow-logs:
