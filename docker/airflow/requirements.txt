@@ -1,3 +1,5 @@
 boto3==1.42.61
+psycopg2-binary==2.9.11
+pyarrow==18.1.0
 pyspark==3.5.10
 pytest==8.2.1
