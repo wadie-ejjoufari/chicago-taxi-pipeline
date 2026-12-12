@@ -32,6 +32,12 @@ def test_pipeline_defaults_to_q1_2023(dag_bag):
     assert params["force_download"] is False
 
 
+def test_silver_runs_after_bronze_is_complete(dag_bag):
+    dag = dag_bag.dags["chicago_taxi_pipeline"]
+
+    assert dag.get_task("build_silver").upstream_task_ids == {"plan_days", "bronze_summary"}
+
+
 def plan(dag_bag, start, end):
     task = dag_bag.dags["chicago_taxi_pipeline"].get_task("plan_days")
     return task.python_callable(params={"start_date": start, "end_date": end})

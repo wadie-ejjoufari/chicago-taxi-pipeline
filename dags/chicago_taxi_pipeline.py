@@ -83,7 +83,42 @@ def chicago_taxi_pipeline():
         log.info("bronze summary: %s", summary)
         return summary
 
-    bronze_summary(ingest_bronze_day.expand(day=plan_days()))
+    @task(execution_timeout=timedelta(minutes=45))
+    def build_silver(days: list[str], run_id: str | None = None) -> dict:
+        from taxi_pipeline.settings import Settings
+        from taxi_pipeline.silver.job import (
+            MissingBronzeError,
+            SilverReconciliationError,
+            report_key,
+            run_silver,
+        )
+        from taxi_pipeline.spark import build_spark
+        from taxi_pipeline.storage import S3Store
+
+        settings = Settings.from_env()
+        spark = build_spark(settings, f"silver-{run_id}")
+        try:
+            report = run_silver(
+                spark,
+                S3Store(settings.s3),
+                f"s3a://{settings.s3.bucket}",
+                [date.fromisoformat(day) for day in days],
+                run_id,
+            )
+        except (MissingBronzeError, SilverReconciliationError) as exc:
+            raise AirflowFailException(str(exc)) from exc
+        finally:
+            spark.stop()
+        return {
+            "status": report["status"],
+            "totals": report["totals"],
+            "reject_reasons": report["reject_reasons"],
+            "report_key": report_key(run_id),
+        }
+
+    days = plan_days()
+    bronze = bronze_summary(ingest_bronze_day.expand(day=days))
+    bronze >> build_silver(days)
 
 
 chicago_taxi_pipeline()
