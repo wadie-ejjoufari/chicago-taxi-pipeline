@@ -38,6 +38,12 @@ def test_silver_runs_after_bronze_is_complete(dag_bag):
     assert dag.get_task("build_silver").upstream_task_ids == {"plan_days", "bronze_summary"}
 
 
+def test_gold_runs_after_silver(dag_bag):
+    dag = dag_bag.dags["chicago_taxi_pipeline"]
+
+    assert dag.get_task("build_gold").upstream_task_ids == {"plan_days", "build_silver"}
+
+
 def plan(dag_bag, start, end):
     task = dag_bag.dags["chicago_taxi_pipeline"].get_task("plan_days")
     return task.python_callable(params={"start_date": start, "end_date": end})

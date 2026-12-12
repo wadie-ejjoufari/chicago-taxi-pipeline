@@ -15,6 +15,27 @@ PARALLEL_DOWNLOADS = 4
 log = logging.getLogger(__name__)
 
 
+def run_spark_job(job, layer: str, days: list[str], run_id: str, fatal: tuple) -> dict:
+    from taxi_pipeline.settings import Settings
+    from taxi_pipeline.spark import build_spark
+    from taxi_pipeline.storage import S3Store
+
+    settings = Settings.from_env()
+    spark = build_spark(settings, f"{layer}-{run_id}")
+    try:
+        return job(
+            spark,
+            S3Store(settings.s3),
+            f"s3a://{settings.s3.bucket}",
+            [date.fromisoformat(day) for day in days],
+            run_id,
+        )
+    except fatal as exc:
+        raise AirflowFailException(str(exc)) from exc
+    finally:
+        spark.stop()
+
+
 @dag(
     dag_id="chicago_taxi_pipeline",
     schedule=None,
@@ -85,30 +106,16 @@ def chicago_taxi_pipeline():
 
     @task(execution_timeout=timedelta(minutes=45))
     def build_silver(days: list[str], run_id: str | None = None) -> dict:
-        from taxi_pipeline.settings import Settings
         from taxi_pipeline.silver.job import (
             MissingBronzeError,
             SilverReconciliationError,
             report_key,
             run_silver,
         )
-        from taxi_pipeline.spark import build_spark
-        from taxi_pipeline.storage import S3Store
 
-        settings = Settings.from_env()
-        spark = build_spark(settings, f"silver-{run_id}")
-        try:
-            report = run_silver(
-                spark,
-                S3Store(settings.s3),
-                f"s3a://{settings.s3.bucket}",
-                [date.fromisoformat(day) for day in days],
-                run_id,
-            )
-        except (MissingBronzeError, SilverReconciliationError) as exc:
-            raise AirflowFailException(str(exc)) from exc
-        finally:
-            spark.stop()
+        report = run_spark_job(
+            run_silver, "silver", days, run_id, (MissingBronzeError, SilverReconciliationError)
+        )
         return {
             "status": report["status"],
             "totals": report["totals"],
@@ -116,9 +123,21 @@ def chicago_taxi_pipeline():
             "report_key": report_key(run_id),
         }
 
+    @task(execution_timeout=timedelta(minutes=30))
+    def build_gold(days: list[str], run_id: str | None = None) -> dict:
+        from taxi_pipeline.gold.job import GoldReconciliationError, report_key, run_gold
+
+        report = run_spark_job(run_gold, "gold", days, run_id, (GoldReconciliationError,))
+        return {
+            "status": report["status"],
+            "silver": report["silver"],
+            "rows": {check["table"]: check["rows"] for check in report["tables"]},
+            "report_key": report_key(run_id),
+        }
+
     days = plan_days()
     bronze = bronze_summary(ingest_bronze_day.expand(day=days))
-    bronze >> build_silver(days)
+    bronze >> build_silver(days) >> build_gold(days)
 
 
 chicago_taxi_pipeline()
