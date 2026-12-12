@@ -4,12 +4,14 @@ import csv
 import io
 import json
 from collections.abc import Iterable, Iterator
+from datetime import date
 from pathlib import Path
 
 from taxi_pipeline.ingest.bronze import day_prefix, manifest_key
 from taxi_pipeline.ingest.soda import SODA_COLUMNS
 
 ATTEMPT = "20261212T100000Z-abc123"
+PUBLISHED_DAYS = (date(2023, 1, 2), date(2023, 1, 3))
 
 VALID_TRIP = {
     "trip_start_timestamp": "2023-01-02T10:00:00.000",
