@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterator
+import logging
+import random
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -35,6 +38,15 @@ SODA_COLUMNS: tuple[str, ...] = (
 )
 
 ORDER_BY = "trip_start_timestamp,trip_id"
+
+RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
+RETRYABLE_ERRORS = (
+    requests.ConnectionError,
+    requests.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+)
+
+log = logging.getLogger(__name__)
 
 
 class SodaError(RuntimeError):
@@ -77,13 +89,23 @@ class SodaClient:
         app_token: str | None = None,
         page_size: int = 50_000,
         timeout_seconds: float = 120.0,
+        max_attempts: int = 5,
+        backoff_seconds: float = 2.0,
+        max_backoff_seconds: float = 60.0,
         session: requests.Session | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         if page_size <= 0:
             raise ValueError("page_size must be positive")
+        if max_attempts <= 0:
+            raise ValueError("max_attempts must be positive")
         self._base_url = base_url.rstrip("/")
         self._page_size = page_size
         self._timeout = timeout_seconds
+        self._max_attempts = max_attempts
+        self._backoff = backoff_seconds
+        self._max_backoff = max_backoff_seconds
+        self._sleep = sleep
         self._session = session or requests.Session()
         if app_token:
             self._session.headers["X-App-Token"] = app_token
@@ -106,8 +128,45 @@ class SodaClient:
             index += 1
 
     def _get_csv(self, params: dict[str, str]) -> str:
-        response = self._session.get(f"{self._base_url}.csv", params=params, timeout=self._timeout)
-        if response.status_code != 200:
-            raise SodaError(f"SODA returned HTTP {response.status_code}: {response.text[:200]}")
-        response.encoding = "utf-8"
-        return response.text
+        url = f"{self._base_url}.csv"
+        for attempt in range(1, self._max_attempts + 1):
+            last = attempt == self._max_attempts
+            try:
+                response = self._session.get(url, params=params, timeout=self._timeout)
+            except RETRYABLE_ERRORS as exc:
+                if last:
+                    raise SodaError(
+                        f"SODA unreachable after {attempt} attempts: {str(exc)[:200]}"
+                    ) from exc
+                self._wait(attempt, None, f"{type(exc).__name__}: {str(exc)[:200]}")
+                continue
+            if response.status_code == 200:
+                response.encoding = "utf-8"
+                return response.text
+            if response.status_code in RETRYABLE_STATUS and not last:
+                self._wait(
+                    attempt, response.headers.get("Retry-After"), f"HTTP {response.status_code}"
+                )
+                continue
+            raise SodaError(
+                f"SODA returned HTTP {response.status_code} after {attempt} attempt(s): "
+                f"{response.text[:200]}"
+            )
+        raise AssertionError("unreachable")
+
+    def _wait(self, attempt: int, retry_after: str | None, reason: str) -> None:
+        delay = self._backoff_delay(attempt, retry_after)
+        log.warning(
+            "SODA attempt %d/%d failed (%s), retrying in %.1fs",
+            attempt,
+            self._max_attempts,
+            reason,
+            delay,
+        )
+        self._sleep(delay)
+
+    def _backoff_delay(self, attempt: int, retry_after: str | None) -> float:
+        if retry_after is not None and retry_after.strip().isdigit():
+            return min(float(retry_after), self._max_backoff)
+        exponential = min(self._max_backoff, self._backoff * 2 ** (attempt - 1))
+        return exponential * random.uniform(0.5, 1.0)
