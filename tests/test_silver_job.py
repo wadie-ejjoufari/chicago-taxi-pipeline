@@ -10,6 +10,7 @@ from taxi_pipeline.silver.job import (
     SILVER_PREFIX,
     MissingBronzeError,
     SilverReconciliationError,
+    clean_schema,
     load_bronze,
     report_key,
     run_silver,
@@ -181,3 +182,15 @@ def test_report_key_is_path_safe():
     assert report_key("manual__2026-12-12T10:00:00+00:00") == (
         "ops/quality/silver/run_id=manual__2026-12-12T10_00_00_00_00/report.json"
     )
+
+
+def test_clean_schema_matches_the_written_table(spark, lake):
+    store, root = lake
+    seed_bronze(store, DAY_1, [trips_on(DAY_1, 1)])
+    run_silver(spark, store, root, [DAY_1], "schema")
+
+    written = spark.read.parquet(f"{root}/{SILVER_PREFIX}").schema
+
+    assert {f.name: f.dataType for f in clean_schema(spark)} == {
+        f.name: f.dataType for f in written
+    }

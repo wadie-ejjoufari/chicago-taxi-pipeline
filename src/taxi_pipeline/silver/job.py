@@ -6,10 +6,11 @@ from datetime import UTC, date, datetime
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
+from pyspark.sql.types import StructType
 
 from taxi_pipeline import lake
 from taxi_pipeline.ingest.bronze import read_manifest
-from taxi_pipeline.silver.schema import RAW_SCHEMA
+from taxi_pipeline.silver.schema import BRONZE_SCHEMA, RAW_SCHEMA
 from taxi_pipeline.silver.transform import FLAG_COLUMNS, SilverFrames, to_silver
 from taxi_pipeline.storage import ObjectStore
 
@@ -34,6 +35,10 @@ class MissingBronzeError(RuntimeError):
 
 class SilverReconciliationError(RuntimeError):
     pass
+
+
+def clean_schema(spark: SparkSession) -> StructType:
+    return to_silver(spark.createDataFrame([], BRONZE_SCHEMA)).clean.schema
 
 
 def report_key(run_id: str) -> str:

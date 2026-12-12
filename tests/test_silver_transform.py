@@ -4,8 +4,8 @@ from decimal import Decimal
 import pytest
 
 from fakes import trip_row
-from spark_frames import DAY, RAW_INPUT_SCHEMA, raw_frame
-from taxi_pipeline.silver.schema import TYPED_COLUMNS
+from spark_frames import DAY, raw_frame
+from taxi_pipeline.silver.schema import BRONZE_SCHEMA, TYPED_COLUMNS
 from taxi_pipeline.silver.transform import FLAG_COLUMNS, LINEAGE_COLUMNS, to_silver
 
 
@@ -36,7 +36,7 @@ def test_valid_trip_is_typed(spark):
 
 
 def test_clean_columns_are_typed_flags_and_lineage(spark):
-    frames = to_silver(spark.createDataFrame([], RAW_INPUT_SCHEMA))
+    frames = to_silver(spark.createDataFrame([], BRONZE_SCHEMA))
 
     assert frames.clean.columns == [
         *TYPED_COLUMNS,
