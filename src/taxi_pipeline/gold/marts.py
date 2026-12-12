@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import DecimalType
 
 from taxi_pipeline.silver.schema import MONEY
 
 MONEY_SUM = DecimalType(18, 2)
+UNKNOWN_ZONE = "Unknown"
 
 
 def _count_if(condition: Column) -> Column:
@@ -47,3 +48,26 @@ def aggregate(silver: DataFrame, keys: Sequence[str]) -> DataFrame:
 
 def agg_daily(silver: DataFrame) -> DataFrame:
     return aggregate(silver, ["trip_date"])
+
+
+def agg_zone_daily(silver: DataFrame, zones: DataFrame) -> DataFrame:
+    known_area = F.when(F.col("is_pickup_area_known"), F.col("pickup_community_area"))
+    by_zone = aggregate(
+        silver.withColumn("pickup_community_area", known_area),
+        ["trip_date", "pickup_community_area"],
+    )
+    names = zones.select(
+        F.col("community_area").alias("pickup_community_area"),
+        F.col("name").alias("pickup_zone"),
+    )
+    unknown = F.col("pickup_community_area").isNull()
+    ranking = Window.partitionBy("trip_date").orderBy(unknown, F.desc("trips"))
+    day = Window.partitionBy("trip_date")
+    return by_zone.join(F.broadcast(names), "pickup_community_area", "left").select(
+        "trip_date",
+        "pickup_community_area",
+        F.coalesce("pickup_zone", F.lit(UNKNOWN_ZONE)).alias("pickup_zone"),
+        F.when(~unknown, F.rank().over(ranking)).alias("pickup_rank"),
+        (F.col("trips") / F.sum("trips").over(day)).alias("trip_share"),
+        *[name for name in by_zone.columns if name not in ("trip_date", "pickup_community_area")],
+    )

@@ -3,7 +3,8 @@ from decimal import Decimal
 
 from fakes import trip_row
 from spark_frames import DAY, silver_frame
-from taxi_pipeline.gold.marts import agg_daily
+from taxi_pipeline.gold.marts import agg_daily, agg_zone_daily
+from taxi_pipeline.gold.zones import zone_frame
 
 DAY_2 = date(2023, 1, 3)
 
@@ -86,3 +87,57 @@ def test_agg_daily_types(spark):
     assert schema["avg_revenue_per_trip_usd"].dataType.simpleString() == "decimal(10,2)"
     assert schema["trips"].dataType.simpleString() == "bigint"
     assert schema["avg_trip_minutes"].dataType.simpleString() == "double"
+
+
+def zone_rows(spark, areas):
+    rows = [trip_row(f"t{i}", pickup_community_area=area) for i, area in enumerate(areas)]
+    zones = agg_zone_daily(silver_frame(spark, rows), zone_frame(spark))
+    return {row["pickup_zone"]: row.asDict() for row in zones.collect()}
+
+
+def test_zone_mart_ranks_known_zones_by_trips(spark):
+    zones = zone_rows(spark, ["8", "8", "8", "32", "32", "6", "0", ""])
+
+    assert {name: row["pickup_rank"] for name, row in zones.items()} == {
+        "Near North Side": 1,
+        "Loop": 2,
+        "Lake View": 3,
+        "Unknown": None,
+    }
+    assert zones["Near North Side"]["pickup_community_area"] == 8
+    assert zones["Unknown"]["pickup_community_area"] is None
+    assert zones["Unknown"]["trips"] == 2
+
+
+def test_zone_mart_rows_add_up_to_the_day(spark):
+    zones = zone_rows(spark, ["8", "8", "32", "0", "99"])
+
+    assert sum(row["trips"] for row in zones.values()) == 5
+    assert sum(row["revenue_usd"] for row in zones.values()) == Decimal("125.00")
+    assert sum(row["trip_share"] for row in zones.values()) == 1.0
+    assert zones["Near North Side"]["trip_share"] == 0.4
+
+
+def test_zone_mart_ties_share_a_rank(spark):
+    zones = zone_rows(spark, ["8", "32", "6", "6"])
+
+    assert [zones[name]["pickup_rank"] for name in ("Lake View", "Near North Side", "Loop")] == [
+        1,
+        2,
+        2,
+    ]
+
+
+def test_zone_mart_keeps_the_shared_metrics(spark):
+    rows = [trip_row("t", pickup_community_area="8")]
+    zones = agg_zone_daily(silver_frame(spark, rows), zone_frame(spark))
+    daily = agg_daily(silver_frame(spark, rows))
+
+    assert zones.columns[:5] == [
+        "trip_date",
+        "pickup_community_area",
+        "pickup_zone",
+        "pickup_rank",
+        "trip_share",
+    ]
+    assert zones.columns[5:] == daily.columns[1:]
