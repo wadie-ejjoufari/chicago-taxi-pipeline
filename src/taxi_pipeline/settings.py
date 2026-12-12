@@ -42,9 +42,34 @@ class SparkSettings:
 
 
 @dataclass(frozen=True)
+class SodaSettings:
+    base_url: str
+    app_token: str = field(repr=False)
+    page_size: int
+    timeout_seconds: float
+    count_timeout_seconds: float
+    max_attempts: int
+
+    def __post_init__(self) -> None:
+        if not self.base_url.startswith(("http://", "https://")):
+            raise SettingsError(
+                f"SODA_BASE_URL must start with http:// or https://, got {self.base_url!r}"
+            )
+        if not 1 <= self.page_size <= 50_000:
+            raise SettingsError(f"SODA_PAGE_SIZE must be between 1 and 50000, got {self.page_size}")
+        if self.timeout_seconds <= 0 or self.count_timeout_seconds <= 0:
+            raise SettingsError(
+                "SODA_TIMEOUT_SECONDS and SODA_COUNT_TIMEOUT_SECONDS must be positive"
+            )
+        if self.max_attempts < 1:
+            raise SettingsError(f"SODA_MAX_ATTEMPTS must be at least 1, got {self.max_attempts}")
+
+
+@dataclass(frozen=True)
 class Settings:
     s3: S3Settings
     spark: SparkSettings
+    soda: SodaSettings
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -56,6 +81,13 @@ class Settings:
                 raise SettingsError(f"{name} must not be empty")
             return value
 
+        def get_number(name: str, default: str, kind: type[int] | type[float]) -> int | float:
+            raw = get(name, default)
+            try:
+                return kind(raw)
+            except ValueError as exc:
+                raise SettingsError(f"{name} must be a {kind.__name__}, got {raw!r}") from exc
+
         return cls(
             s3=S3Settings(
                 endpoint_url=get("S3_ENDPOINT_URL", "http://minio:9000"),
@@ -66,5 +98,13 @@ class Settings:
             spark=SparkSettings(
                 master=get("SPARK_MASTER", "local[*]"),
                 driver_memory=get("SPARK_DRIVER_MEMORY", "1g"),
+            ),
+            soda=SodaSettings(
+                base_url=get("SODA_BASE_URL", "https://data.cityofchicago.org/resource/wrvz-psew"),
+                app_token=env.get("SODA_APP_TOKEN", "").strip(),
+                page_size=get_number("SODA_PAGE_SIZE", "50000", int),
+                timeout_seconds=get_number("SODA_TIMEOUT_SECONDS", "120", float),
+                count_timeout_seconds=get_number("SODA_COUNT_TIMEOUT_SECONDS", "60", float),
+                max_attempts=get_number("SODA_MAX_ATTEMPTS", "5", int),
             ),
         )

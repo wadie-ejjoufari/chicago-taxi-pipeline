@@ -12,6 +12,8 @@ from datetime import date, timedelta
 
 import requests
 
+from taxi_pipeline.settings import SodaSettings
+
 SODA_COLUMNS: tuple[str, ...] = (
     "trip_id",
     "taxi_id",
@@ -83,6 +85,17 @@ def count_csv_rows(text: str, expected_header: tuple[str, ...] = SODA_COLUMNS) -
 
 
 class SodaClient:
+    @classmethod
+    def from_settings(cls, settings: SodaSettings) -> SodaClient:
+        return cls(
+            settings.base_url,
+            app_token=settings.app_token or None,
+            page_size=settings.page_size,
+            timeout_seconds=settings.timeout_seconds,
+            count_timeout_seconds=settings.count_timeout_seconds,
+            max_attempts=settings.max_attempts,
+        )
+
     def __init__(
         self,
         base_url: str,
