@@ -138,6 +138,25 @@ services:
       retries: 10
       start_period: 30s
 
+  dashboard:
+    image: chicago-taxi-dashboard:local
+    build:
+      context: docker/dashboard
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BI_DB_HOST: postgres
+      BI_DB_PORT: "5432"
+      BI_DB_NAME: ${ANALYTICS_DB_NAME:-analytics}
+      BI_DB_USER: ${BI_DB_USER:-bi_reader}
+      BI_DB_PASSWORD: ${BI_DB_PASSWORD:-bi_reader}
+    ports:
+      - "127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"
+    volumes:
+      - ./dashboard:/app:ro
+
 volumes:
   postgres-data:
   minio-data:
