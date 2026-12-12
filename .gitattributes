@@ -1,0 +1,7 @@
+# Normalise line endings so shell scripts and DAGs run inside Linux containers
+# even when the repo is cloned on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.parquet binary
