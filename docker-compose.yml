@@ -24,6 +24,11 @@ x-airflow-common: &airflow-common
     SODA_TIMEOUT_SECONDS: ${SODA_TIMEOUT_SECONDS:-120}
     SODA_COUNT_TIMEOUT_SECONDS: ${SODA_COUNT_TIMEOUT_SECONDS:-60}
     SODA_MAX_ATTEMPTS: ${SODA_MAX_ATTEMPTS:-5}
+    ANALYTICS_DB_HOST: postgres
+    ANALYTICS_DB_PORT: "5432"
+    ANALYTICS_DB_NAME: ${ANALYTICS_DB_NAME:-analytics}
+    ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-analytics}
+    ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
     PYTHONPATH: /opt/airflow/src
   volumes:
     - airflow-logs:/opt/airflow/logs
