@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
 import logging
-import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
@@ -10,14 +8,15 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import StructType
 
+from taxi_pipeline import lake
 from taxi_pipeline.ingest.bronze import read_manifest
-from taxi_pipeline.silver.schema import RAW_SCHEMA
+from taxi_pipeline.silver.schema import BRONZE_SCHEMA, RAW_SCHEMA
 from taxi_pipeline.silver.transform import FLAG_COLUMNS, SilverFrames, to_silver
 from taxi_pipeline.storage import ObjectStore
 
 SILVER_PREFIX = "silver/taxi_trips"
 REJECTED_PREFIX = "silver/taxi_trips_rejected"
-QUALITY_PREFIX = "ops/quality/silver"
+LAYER = "silver"
 
 CSV_OPTIONS = {
     "header": "true",
@@ -38,13 +37,12 @@ class SilverReconciliationError(RuntimeError):
     pass
 
 
-def partition_prefix(table_prefix: str, day: date) -> str:
-    return f"{table_prefix}/trip_date={day.isoformat()}/"
+def clean_schema(spark: SparkSession) -> StructType:
+    return to_silver(spark.createDataFrame([], BRONZE_SCHEMA)).clean.schema
 
 
 def report_key(run_id: str) -> str:
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", run_id)
-    return f"{QUALITY_PREFIX}/run_id={safe}/report.json"
+    return lake.report_key(LAYER, run_id)
 
 
 def load_bronze(
@@ -77,29 +75,9 @@ def write_silver(
     frames: SilverFrames, store: ObjectStore, lake_root: str, days: Sequence[date]
 ) -> None:
     for table_prefix in (SILVER_PREFIX, REJECTED_PREFIX):
-        stale = [
-            key for day in days for key in store.list_keys(partition_prefix(table_prefix, day))
-        ]
-        removed = store.delete_keys(stale)
-        log.info("%s: removed %d object(s) from %d partition(s)", table_prefix, removed, len(days))
-
-    for frame, table_prefix in ((frames.clean, SILVER_PREFIX), (frames.rejected, REJECTED_PREFIX)):
-        (
-            frame.repartition("trip_date")
-            .write.mode("append")
-            .partitionBy("trip_date")
-            .parquet(f"{lake_root}/{table_prefix}")
-        )
-
-
-def _read_back(
-    spark: SparkSession, lake_root: str, table_prefix: str, schema: StructType, days: Sequence[date]
-) -> DataFrame:
-    return (
-        spark.read.schema(schema)
-        .parquet(f"{lake_root}/{table_prefix}")
-        .where(F.col("trip_date").isin(list(days)))
-    )
+        lake.clear_partitions(store, table_prefix, days)
+    lake.append_partitions(frames.clean, lake_root, SILVER_PREFIX)
+    lake.append_partitions(frames.rejected, lake_root, REJECTED_PREFIX)
 
 
 def _counts_by_day(frame: DataFrame) -> dict[str, int]:
@@ -117,8 +95,8 @@ def build_report(
     expected: dict[str, int],
     run_id: str,
 ) -> dict:
-    clean = _read_back(spark, lake_root, SILVER_PREFIX, frames.clean.schema, days)
-    rejected = _read_back(spark, lake_root, REJECTED_PREFIX, frames.rejected.schema, days)
+    clean = lake.read_partitions(spark, lake_root, SILVER_PREFIX, frames.clean.schema, days)
+    rejected = lake.read_partitions(spark, lake_root, REJECTED_PREFIX, frames.rejected.schema, days)
 
     clean_by_day = _counts_by_day(clean)
     rejected_by_day = _counts_by_day(rejected)
@@ -156,7 +134,7 @@ def build_report(
         field: sum(day[field] for day in per_day) for field in ("bronze", "clean", "rejected")
     }
     return {
-        "layer": "silver",
+        "layer": LAYER,
         "run_id": run_id,
         "generated_at": datetime.now(UTC).isoformat(),
         "status": "ok" if all(day["balanced"] for day in per_day) else "unbalanced",
@@ -179,9 +157,7 @@ def run_silver(
     write_silver(frames, store, lake_root, days)
 
     report = build_report(spark, lake_root, frames, days, expected, run_id)
-    store.put_bytes(
-        report_key(run_id), json.dumps(report, indent=2).encode("utf-8"), "application/json"
-    )
+    lake.write_report(store, LAYER, run_id, report)
     log.info("silver %s: %s, totals %s", run_id, report["status"], report["totals"])
 
     unbalanced = [day for day in report["days"] if not day["balanced"]]

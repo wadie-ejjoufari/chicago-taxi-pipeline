@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from taxi_pipeline.ingest.bronze import day_prefix, manifest_key
 from taxi_pipeline.ingest.soda import SODA_COLUMNS
+
+ATTEMPT = "20261212T100000Z-abc123"
 
 VALID_TRIP = {
     "trip_start_timestamp": "2023-01-02T10:00:00.000",
@@ -122,3 +126,27 @@ class LocalStore:
         for key in keys:
             (self.root / key).unlink()
         return len(keys)
+
+
+def trips_on(day, count, prefix="t", **overrides):
+    start = f"{day.isoformat()}T10:00:00.000"
+    return [
+        trip_row(f"{prefix}{day:%m%d}-{i}", trip_start_timestamp=start, **overrides)
+        for i in range(count)
+    ]
+
+
+def seed_bronze(store, day, pages, *, attempt=ATTEMPT, manifest_rows=None):
+    entries = []
+    for index, rows in enumerate(pages):
+        key = f"{day_prefix(day)}/attempt={attempt}/page-{index:05d}.csv"
+        store.put_bytes(key, rows_csv(rows).encode())
+        entries.append({"key": key, "rows": len(rows)})
+    rows = sum(entry["rows"] for entry in entries)
+    manifest = {
+        "trip_date": day.isoformat(),
+        "attempt_id": attempt,
+        "rows": rows if manifest_rows is None else manifest_rows,
+        "pages": entries,
+    }
+    store.put_bytes(manifest_key(day), json.dumps(manifest).encode())

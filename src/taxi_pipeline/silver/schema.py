@@ -4,6 +4,7 @@ from pyspark.sql import Column
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
     DataType,
+    DateType,
     DecimalType,
     DoubleType,
     IntegerType,
@@ -16,6 +17,15 @@ from pyspark.sql.types import (
 from taxi_pipeline.ingest.soda import SODA_COLUMNS
 
 RAW_SCHEMA = StructType([StructField(name, StringType(), True) for name in SODA_COLUMNS])
+
+BRONZE_SCHEMA = StructType(
+    RAW_SCHEMA.fields
+    + [
+        StructField("trip_date", DateType(), True),
+        StructField("bronze_attempt_id", StringType(), True),
+        StructField("source_file", StringType(), True),
+    ]
+)
 
 SODA_TIMESTAMP_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS"
 INTEGER_PATTERN = r"^-?[0-9]+$"

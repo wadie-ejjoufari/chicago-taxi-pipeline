@@ -3,49 +3,20 @@ from datetime import date
 
 import pytest
 
-from fakes import LocalStore, rows_csv, trip_row
-from taxi_pipeline.ingest.bronze import day_prefix, manifest_key
+from fakes import ATTEMPT, seed_bronze, trips_on
+from taxi_pipeline.ingest.bronze import day_prefix
 from taxi_pipeline.silver.job import (
     REJECTED_PREFIX,
     SILVER_PREFIX,
     MissingBronzeError,
     SilverReconciliationError,
+    clean_schema,
     load_bronze,
     report_key,
     run_silver,
 )
 
 DAY_1, DAY_2 = date(2023, 1, 2), date(2023, 1, 3)
-ATTEMPT = "20261212T100000Z-abc123"
-
-
-@pytest.fixture
-def lake(tmp_path):
-    return LocalStore(tmp_path), tmp_path.as_uri()
-
-
-def trips_on(day, count, prefix="t", **overrides):
-    start = f"{day.isoformat()}T10:00:00.000"
-    return [
-        trip_row(f"{prefix}{day:%m%d}-{i}", trip_start_timestamp=start, **overrides)
-        for i in range(count)
-    ]
-
-
-def seed_bronze(store, day, pages, *, attempt=ATTEMPT, manifest_rows=None):
-    entries = []
-    for index, rows in enumerate(pages):
-        key = f"{day_prefix(day)}/attempt={attempt}/page-{index:05d}.csv"
-        store.put_bytes(key, rows_csv(rows).encode())
-        entries.append({"key": key, "rows": len(rows)})
-    rows = sum(entry["rows"] for entry in entries)
-    manifest = {
-        "trip_date": day.isoformat(),
-        "attempt_id": attempt,
-        "rows": rows if manifest_rows is None else manifest_rows,
-        "pages": entries,
-    }
-    store.put_bytes(manifest_key(day), json.dumps(manifest).encode())
 
 
 def parquet_files(store, table_prefix, day):
@@ -181,3 +152,15 @@ def test_report_key_is_path_safe():
     assert report_key("manual__2026-12-12T10:00:00+00:00") == (
         "ops/quality/silver/run_id=manual__2026-12-12T10_00_00_00_00/report.json"
     )
+
+
+def test_clean_schema_matches_the_written_table(spark, lake):
+    store, root = lake
+    seed_bronze(store, DAY_1, [trips_on(DAY_1, 1)])
+    run_silver(spark, store, root, [DAY_1], "schema")
+
+    written = spark.read.parquet(f"{root}/{SILVER_PREFIX}").schema
+
+    assert {f.name: f.dataType for f in clean_schema(spark)} == {
+        f.name: f.dataType for f in written
+    }
