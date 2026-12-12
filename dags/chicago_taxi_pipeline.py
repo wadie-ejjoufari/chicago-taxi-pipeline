@@ -135,9 +135,28 @@ def chicago_taxi_pipeline():
             "report_key": report_key(run_id),
         }
 
+    @task(execution_timeout=timedelta(minutes=15))
+    def publish_postgres(days: list[str], run_id: str | None = None) -> dict:
+        import psycopg2
+
+        from taxi_pipeline.publish.postgres import PublishError, connect, run_publish
+        from taxi_pipeline.settings import Settings
+        from taxi_pipeline.storage import S3Store
+
+        settings = Settings.from_env()
+        conn = connect(settings.analytics_db)
+        try:
+            return run_publish(
+                S3Store(settings.s3), conn, [date.fromisoformat(day) for day in days], run_id
+            )
+        except (PublishError, psycopg2.IntegrityError, psycopg2.DataError) as exc:
+            raise AirflowFailException(str(exc)) from exc
+        finally:
+            conn.close()
+
     days = plan_days()
     bronze = bronze_summary(ingest_bronze_day.expand(day=days))
-    bronze >> build_silver(days) >> build_gold(days)
+    bronze >> build_silver(days) >> build_gold(days) >> publish_postgres(days)
 
 
 chicago_taxi_pipeline()
