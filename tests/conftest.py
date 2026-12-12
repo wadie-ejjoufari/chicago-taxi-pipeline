@@ -1,11 +1,16 @@
 import pytest
 
-from fakes import InMemoryStore
+from fakes import InMemoryStore, LocalStore
 
 
 @pytest.fixture
 def store() -> InMemoryStore:
     return InMemoryStore()
+
+
+@pytest.fixture
+def lake(tmp_path):
+    return LocalStore(tmp_path), tmp_path.as_uri()
 
 
 @pytest.fixture(scope="session")
