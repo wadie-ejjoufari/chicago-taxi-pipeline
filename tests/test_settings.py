@@ -100,3 +100,36 @@ def test_soda_app_token_is_optional_and_hidden():
 
     assert settings.soda.app_token == "token-789"
     assert "token-789" not in repr(settings)
+
+
+def test_analytics_db_defaults_match_compose_defaults():
+    db = Settings.from_env({}).analytics_db
+
+    assert (db.host, db.port, db.dbname, db.user, db.password) == (
+        "postgres",
+        5432,
+        "analytics",
+        "analytics",
+        "analytics",
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("ANALYTICS_DB_PORT", "0"),
+        ("ANALYTICS_DB_PORT", "70000"),
+        ("ANALYTICS_DB_PORT", "pg"),
+        ("ANALYTICS_DB_HOST", ""),
+        ("ANALYTICS_DB_PASSWORD", " "),
+    ],
+)
+def test_invalid_analytics_db_values_are_rejected(name, value):
+    with pytest.raises(SettingsError, match=name):
+        Settings.from_env({name: value})
+
+
+def test_analytics_db_password_is_hidden():
+    settings = Settings.from_env({"ANALYTICS_DB_PASSWORD": "pg-secret-789"})
+
+    assert "pg-secret-789" not in repr(settings)

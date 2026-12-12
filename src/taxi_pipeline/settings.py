@@ -66,10 +66,24 @@ class SodaSettings:
 
 
 @dataclass(frozen=True)
+class AnalyticsDbSettings:
+    host: str
+    port: int
+    dbname: str
+    user: str
+    password: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not 1 <= self.port <= 65535:
+            raise SettingsError(f"ANALYTICS_DB_PORT must be between 1 and 65535, got {self.port}")
+
+
+@dataclass(frozen=True)
 class Settings:
     s3: S3Settings
     spark: SparkSettings
     soda: SodaSettings
+    analytics_db: AnalyticsDbSettings
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -106,5 +120,12 @@ class Settings:
                 timeout_seconds=get_number("SODA_TIMEOUT_SECONDS", "120", float),
                 count_timeout_seconds=get_number("SODA_COUNT_TIMEOUT_SECONDS", "60", float),
                 max_attempts=get_number("SODA_MAX_ATTEMPTS", "5", int),
+            ),
+            analytics_db=AnalyticsDbSettings(
+                host=get("ANALYTICS_DB_HOST", "postgres"),
+                port=get_number("ANALYTICS_DB_PORT", "5432", int),
+                dbname=get("ANALYTICS_DB_NAME", "analytics"),
+                user=get("ANALYTICS_DB_USER", "analytics"),
+                password=get("ANALYTICS_DB_PASSWORD", "analytics"),
             ),
         )
