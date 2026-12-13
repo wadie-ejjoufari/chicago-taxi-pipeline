@@ -17,6 +17,12 @@ Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajet
   <em>Le tableau de bord (http://localhost:8501) après <code>make run</code> sur le T1 2023.</em>
 </p>
 
+## Pour le relecteur
+
+1. **Lancer** : `make run` traite Q1 2023 en environ 12 minutes la première fois (build, téléchargement, traitement). `make quick` traite une seule semaine, en environ 4 minutes depuis zéro.
+2. **Regarder** : le [tableau de bord](http://localhost:8501), le DAG dans [Airflow](http://localhost:8080) (`admin` / `admin`), les couches du lac dans la [console MinIO](http://localhost:9001) (`minioadmin` / `minioadmin`).
+3. **Lire** : [les choix techniques et leurs arbitrages](#choix-techniques-et-arbitrages), [ce qui a été testé en cas de panne](#fiabilité--re-run-reprise-réconciliation), et [la définition de chaque KPI](docs/metrics.md).
+
 ## Sommaire
 
 1. [Prérequis](#prérequis)

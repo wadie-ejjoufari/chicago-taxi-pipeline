@@ -17,6 +17,12 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
   <em>The dashboard (http://localhost:8501) after <code>make run</code> on Q1 2023.</em>
 </p>
 
+## For reviewers
+
+1. **Run**: `make run` processes Q1 2023 in about 12 minutes the first time (build, download, processing). `make quick` processes a single week, in about 4 minutes from scratch.
+2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`).
+3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.md).
+
 ## Contents
 
 1. [Prerequisites](#prerequisites)
