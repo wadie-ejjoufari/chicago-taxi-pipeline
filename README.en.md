@@ -183,7 +183,7 @@ lake/
 ├── gold/agg_daily/trip_date=…/          gold/agg_zone_daily/trip_date=…/
 ├── gold/agg_hourly/trip_date=…/         gold/agg_payment_daily/trip_date=…/
 ├── gold/dim_zone/part-….parquet
-└── ops/quality/{silver,gold}/run_id=…/report.json
+└── ops/quality/{silver,gate,gold}/run_id=…/report.json
 ```
 
 ### Exposure in PostgreSQL
@@ -191,7 +191,7 @@ lake/
 | Schema | Contents | Who reads it |
 |---|---|---|
 | `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (primary keys, foreign key to `dim_zone`, CHECK constraints) | the owner, `analytics` |
-| `ops` | `quality_reports` (silver and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
+| `ops` | `quality_reports` (silver, gate and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
 | `bi` | 9 documented views: `daily_kpis`, `zone_daily`, `top_pickup_zones`, `hourly`, `hourly_profile`, `payment_daily`, `silver_quality_runs`, `pipeline_runs`, `data_coverage` | `bi_reader` (read-only, this schema only) |
 
 Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` shows the definitions. The metrics are detailed in [docs/metrics.md](docs/metrics.md).
@@ -297,7 +297,7 @@ Every variable has a default: [`.env.example`](.env.example) lists them all, and
 │   └── trigger.py                  the trigger behind make run
 ├── dashboard/                      Streamlit app and its SQL queries
 ├── docker/                         Airflow and dashboard images, Postgres init
-├── docs/metrics.md                 metric definitions and data pitfalls
+├── docs/                           layer details, configuration, metrics and data pitfalls
 ├── tests/                          213 tests (unit, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```
