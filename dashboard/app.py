@@ -260,6 +260,10 @@ def main() -> None:
         previous = fetch("kpis", start - span, start)
 
     current = fetch("kpis", start, end)
+    if not current["days"]:
+        st.info("No published day in this range. Pick dates inside a published window.")
+        quality_section(colors)
+        return
     kpi_row(current, previous)
     if previous is None:
         st.caption("Deltas appear when the period before the selection is also published.")
