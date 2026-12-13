@@ -134,8 +134,6 @@ docker compose exec airflow-webserver python -m taxi_pipeline.trigger --start 20
 
 You can also trigger the `chicago_taxi_pipeline` DAG from the Airflow UI (*Trigger DAG w/ config*). Its parameters are `start_date`, `end_date` (exclusive), `force_download` and `enforce_quality_gate`.
 
-> **Stack created before the `bi_reader` role existed.** PostgreSQL only runs its init scripts on an empty volume. If the dashboard cannot connect, run `make clean` and then `make run`.
-
 ## Data: period and download
 
 - **Period**: from 2023-01-01 inclusive to 2023-04-01 exclusive (Q1 2023), on `trip_start_timestamp`. This is the default window of both the DAG and `make run`.
