@@ -305,7 +305,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **Postgres tables described in Python** | One source for the DDL, the INSERTs and drift detection. A test checks that they match the Parquet columns. | No migration tool: drift is detected and blocks the publish, but has to be migrated by hand. |
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
 | **Code installed in the images** (the `taxi_pipeline` package, the DAGs, the dashboard) | Self-contained images that run without the repository next to them. | Every code change needs a rebuild; `make up` and `make run` trigger it, and the cache keeps it to a few seconds. |
-| **Pinned versions**: images by digest, packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree | Reproducible builds and a clean `pip check`. | Upgrades come through Dependabot, once a month. |
+| **Pinned versions**: images by digest, packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree | Reproducible builds and a clean `pip check`. | Upgrades are manual: change the pin, rebuild, rerun the tests. |
 | **GitHub Actions CI** using the local commands | CI runs `make lint`, `make test` and `make quick`, exactly what a reviewer runs. | The images are rebuilt on every run, and the end-to-end job depends on the SODA API being up. |
 
 ## What the data shows
