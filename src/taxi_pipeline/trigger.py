@@ -37,8 +37,8 @@ def _error_detail(body: bytes) -> str:
         parsed = json.loads(text)
     except ValueError:
         return text[:500]
-    if isinstance(parsed, dict) and parsed.get("detail"):
-        return str(parsed["detail"])[:500]
+    if isinstance(parsed, dict) and (parsed.get("detail") or parsed.get("title")):
+        return str(parsed.get("detail") or parsed["title"])[:500]
     return text[:500]
 
 

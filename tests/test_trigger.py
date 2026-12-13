@@ -5,6 +5,7 @@ import pytest
 
 from taxi_pipeline.trigger import (
     ApiError,
+    _error_detail,
     build_conf,
     failed_tasks,
     new_run_id,
@@ -132,6 +133,12 @@ def test_gives_up_when_the_api_never_answers():
 
     with pytest.raises(SystemExit, match="not ready after 20s"):
         wait_until_ready(api, 20, sleep=lambda _: None, clock=lambda: next(ticks))
+
+
+def test_error_detail_falls_back_to_the_title():
+    body = b'{"detail": null, "status": 403, "title": "Forbidden"}'
+
+    assert _error_detail(body) == "Forbidden"
 
 
 def test_rejected_credentials_stop_at_once():
