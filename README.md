@@ -305,7 +305,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 | **Tables Postgres décrites en Python** | Une seule source pour DDL, INSERT et détection de dérive. Un test vérifie qu'elles correspondent aux colonnes Parquet. | Pas d'outil de migration : une dérive est détectée et bloque la publication, mais doit être migrée à la main. |
 | **Streamlit** pour le tableau de bord | Léger, en Python, connecté aux vues `bi` comme n'importe quel outil BI. | Ce n'est pas un outil BI d'entreprise. Superset ou Metabase se brancheraient sur les mêmes vues. |
 | **Code installé dans les images** (paquet `taxi_pipeline`, DAG, tableau de bord) | Images autonomes, qui tournent sans le dépôt à côté. | Chaque modification du code demande une reconstruction ; `make up` et `make run` la lancent, en quelques secondes grâce au cache. |
-| **Versions figées** : images par empreinte (digest), paquets, jars vérifiés par SHA-256, contraintes Airflow, arbre de dépendances du tableau de bord verrouillé | Builds reproductibles, `pip check` propre. | Les mises à jour passent par Dependabot, une fois par mois. |
+| **Versions figées** : images par empreinte (digest), paquets, jars vérifiés par SHA-256, contraintes Airflow, arbre de dépendances du tableau de bord verrouillé | Builds reproductibles, `pip check` propre. | Les mises à jour sont manuelles : changer la version, reconstruire, relancer les tests. |
 | **CI GitHub Actions** avec les commandes locales | La CI lance `make lint`, `make test` et `make quick`, exactement ce que lance un relecteur. | Les images sont reconstruites à chaque run, et le job de bout en bout dépend de la disponibilité de l'API SODA. |
 
 ## Ce que révèlent les données
