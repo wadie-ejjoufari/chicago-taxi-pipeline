@@ -22,6 +22,7 @@ SUMMARY_TASKS = (
 )
 FAILED_STATES = {"failed", "upstream_failed"}
 FINAL_STATES = {"success", "failed"}
+MAX_POLL_ERRORS = 6
 
 
 class ApiError(RuntimeError):
@@ -111,6 +112,11 @@ def wait_until_ready(
                 raise SystemExit(f"Airflow reports DAG import errors in: {files}")
             return dag
         except ApiError as exc:
+            if exc.status in (401, 403):
+                raise SystemExit(
+                    f"Airflow rejected the credentials ({exc}); "
+                    "check AIRFLOW_ADMIN_USER and AIRFLOW_ADMIN_PASSWORD"
+                ) from exc
             last_error = str(exc)
         sleep(5)
     raise SystemExit(f"Airflow API not ready after {timeout:.0f}s: {last_error}")
@@ -143,10 +149,23 @@ def run(args: argparse.Namespace, api: AirflowApi) -> int:
     print(f"follow it at {args.ui_url}/dags/{DAG_ID}/grid?dag_run_id={run_id}", flush=True)
 
     started = time.monotonic()
-    state, last_line = None, ""
+    state, last_line, errors = None, "", 0
     while time.monotonic() - started < args.timeout:
-        state = api.call("GET", f"/dags/{DAG_ID}/dagRuns/{run_id}").get("state")
-        line = summarize_states(task_instances(api, run_id))
+        try:
+            state = api.call("GET", f"/dags/{DAG_ID}/dagRuns/{run_id}").get("state")
+            line = summarize_states(task_instances(api, run_id))
+        except ApiError as exc:
+            errors += 1
+            if errors >= MAX_POLL_ERRORS:
+                print(
+                    f"lost contact with the Airflow API ({exc}); run {run_id} keeps going",
+                    file=sys.stderr,
+                )
+                return 2
+            print(f"Airflow API error ({exc}), retrying", file=sys.stderr, flush=True)
+            time.sleep(args.poll_seconds)
+            continue
+        errors = 0
         if line != last_line:
             print(f"[{time.monotonic() - started:6.0f}s] {state}: {line}", flush=True)
             last_line = line
