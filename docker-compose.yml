@@ -1,6 +1,16 @@
 name: chicago-taxi
 
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
 x-airflow-common: &airflow-common
+  <<: *hardening
   image: chicago-taxi-airflow:local
   build:
     context: .
@@ -45,6 +55,7 @@ x-airflow-common: &airflow-common
 
 services:
   postgres:
+    <<: *hardening
     image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     environment:
@@ -69,6 +80,7 @@ services:
       start_period: 10s
 
   minio:
+    <<: *hardening
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -88,6 +100,7 @@ services:
       start_period: 10s
 
   minio-init:
+    <<: *hardening
     image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: "no"
     depends_on:
@@ -146,6 +159,7 @@ services:
       start_period: 30s
 
   dashboard:
+    <<: *hardening
     image: chicago-taxi-dashboard:local
     build:
       context: .
@@ -162,6 +176,11 @@ services:
       BI_DB_PASSWORD: ${BI_DB_PASSWORD:-bi_reader}
     ports:
       - "127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
 
 volumes:
   postgres-data:
