@@ -352,8 +352,7 @@ The default secrets are for local use only.
 
 ```
 ├── dags/
-│   ├── chicago_taxi_pipeline.py    the DAG: plan → bronze × N → silver → quality gate → gold → publish
-│   └── smoke_spark_s3.py           Spark ↔ MinIO smoke test (manual trigger)
+│   └── chicago_taxi_pipeline.py    the DAG: plan → bronze × N → silver → quality gate → gold → publish
 ├── src/taxi_pipeline/
 │   ├── ingest/                     SODA client (pagination, retries), bronze (manifest)
 │   ├── silver/                     schema, typing, rejects, flags, job and reconciliation

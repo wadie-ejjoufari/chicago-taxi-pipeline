@@ -16,7 +16,7 @@ def test_dags_import_without_errors(dag_bag):
 
 
 def test_expected_dags_are_loaded(dag_bag):
-    assert {"smoke_spark_s3", "chicago_taxi_pipeline"} <= set(dag_bag.dags)
+    assert set(dag_bag.dags) == {"chicago_taxi_pipeline"}
 
 
 def test_dags_do_not_catch_up(dag_bag):
