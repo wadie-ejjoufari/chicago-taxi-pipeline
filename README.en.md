@@ -43,7 +43,7 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
 - **Docker** with **Docker Compose v2.20 or later** (for `up --wait`). Tested with Docker 29 and Compose 2.40.
 - **GNU make**, recommended but optional (the equivalent commands are listed below).
 - About **8 GB of RAM** and **10 GB of disk** free for Docker. The images take about 4 GB, and the quarter takes about 760 MB in MinIO.
-- **Outbound Internet access** to `data.cityofchicago.org` (SODA API), plus Docker Hub, PyPI and Maven Central for the first build.
+- **Outbound Internet access** to `data.cityofchicago.org` (SODA API), plus, for the first build, Docker Hub, PyPI, Maven Central (or its Google mirror), GitHub (the Airflow constraints file) and the Debian package mirrors.
 - Free ports on `127.0.0.1`: 8080 (Airflow), 9000 and 9001 (MinIO), 5433 (PostgreSQL), 8501 (dashboard). Each one can be changed in `.env`.
 
 No Python is needed on the host: the trigger runs inside a container.
@@ -272,7 +272,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **Postgres tables described in Python** | One source for the DDL, the INSERTs and drift detection. A test checks that they match the Parquet columns. | No migration tool: drift is detected and blocks the publish, but has to be migrated by hand. |
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
 | **Code installed in the images** (the `taxi_pipeline` package, the DAGs, the dashboard) | Self-contained images that run without the repository next to them. | Every code change needs a rebuild; `make up` and `make run` trigger it, and the cache keeps it to a few seconds. |
-| **Pinned versions**: images by digest, packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree | Reproducible builds and a clean `pip check`. | Upgrades are manual: change the pin, rebuild, rerun the tests. |
+| **Pinned versions**: images by digest, Python packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree; Java comes from the Debian release of the pinned Airflow image | Reproducible builds and a clean `pip check`. | Upgrades are manual: change the pin, rebuild, rerun the tests. |
 | **GitHub Actions CI** using the local commands | CI runs `make lint`, `make test` and `make quick`, exactly what a reviewer runs. | The images are rebuilt on every run, and the end-to-end job depends on the SODA API being up. |
 
 ## What the data shows

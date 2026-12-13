@@ -43,7 +43,7 @@ Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajet
 - **Docker** avec **Docker Compose v2.20 ou plus récent** (pour `up --wait`). Testé avec Docker 29 et Compose 2.40.
 - **GNU make**, conseillé mais pas obligatoire (les commandes équivalentes sont données plus bas).
 - Environ **8 Go de RAM** et **10 Go de disque** libres pour Docker. Les images font environ 4 Go, et le trimestre occupe environ 760 Mo dans MinIO.
-- Un **accès Internet sortant** vers `data.cityofchicago.org` (API SODA), Docker Hub, PyPI et Maven Central au premier build.
+- Un **accès Internet sortant** vers `data.cityofchicago.org` (API SODA), et, au premier build, Docker Hub, PyPI, Maven Central (ou son miroir Google), GitHub (le fichier de contraintes Airflow) et les miroirs de paquets Debian.
 - Ports libres sur `127.0.0.1` : 8080 (Airflow), 9000 et 9001 (MinIO), 5433 (PostgreSQL), 8501 (tableau de bord). Chacun se change dans `.env`.
 
 Aucun Python n'est nécessaire sur la machine hôte : le déclencheur tourne dans un conteneur.
@@ -272,7 +272,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 | **Tables Postgres décrites en Python** | Une seule source pour DDL, INSERT et détection de dérive. Un test vérifie qu'elles correspondent aux colonnes Parquet. | Pas d'outil de migration : une dérive est détectée et bloque la publication, mais doit être migrée à la main. |
 | **Streamlit** pour le tableau de bord | Léger, en Python, connecté aux vues `bi` comme n'importe quel outil BI. | Ce n'est pas un outil BI d'entreprise. Superset ou Metabase se brancheraient sur les mêmes vues. |
 | **Code installé dans les images** (paquet `taxi_pipeline`, DAG, tableau de bord) | Images autonomes, qui tournent sans le dépôt à côté. | Chaque modification du code demande une reconstruction ; `make up` et `make run` la lancent, en quelques secondes grâce au cache. |
-| **Versions figées** : images par empreinte (digest), paquets, jars vérifiés par SHA-256, contraintes Airflow, arbre de dépendances du tableau de bord verrouillé | Builds reproductibles, `pip check` propre. | Les mises à jour sont manuelles : changer la version, reconstruire, relancer les tests. |
+| **Versions figées** : images par empreinte (digest), paquets Python, jars vérifiés par SHA-256, contraintes Airflow, arbre de dépendances du tableau de bord verrouillé ; Java vient de la version Debian de l'image Airflow figée | Builds reproductibles, `pip check` propre. | Les mises à jour sont manuelles : changer la version, reconstruire, relancer les tests. |
 | **CI GitHub Actions** avec les commandes locales | La CI lance `make lint`, `make test` et `make quick`, exactement ce que lance un relecteur. | Les images sont reconstruites à chaque run, et le job de bout en bout dépend de la disponibilité de l'API SODA. |
 
 ## Ce que révèlent les données
