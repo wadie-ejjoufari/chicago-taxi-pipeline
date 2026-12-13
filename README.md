@@ -254,7 +254,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 
 ## Tests et qualité du code
 
-- `make test` lance **210 tests** dans un projet Compose isolé (`chicago-taxi-test`). Celui-ci démarre son propre PostgreSQL sur un port aléatoire et se supprime à la fin, sans toucher la stack principale. Les tests couvrent :
+- `make test` lance **213 tests** dans un projet Compose isolé (`chicago-taxi-test`). Celui-ci démarre son propre PostgreSQL sur un port aléatoire et se supprime à la fin, sans toucher la stack principale. Les tests couvrent :
   - unitaires : réglages, client SODA (matrice de nouvelles tentatives), bronze avec un stockage en mémoire, porte de qualité, déclencheur ;
   - Spark : chaque raison de rejet, chaque indicateur, le départage des doublons, la frontière de minuit, la réconciliation, les marts, le job gold sur un vrai système de fichiers ;
   - PostgreSQL : publication, rollback, dérive de schéma, vues documentées, droits de `bi_reader`, requêtes du tableau de bord ;
@@ -298,6 +298,6 @@ Toutes les variables ont une valeur par défaut : [`.env.example`](.env.example)
 ├── dashboard/                      application Streamlit et ses requêtes SQL
 ├── docker/                         images Airflow et dashboard, init Postgres
 ├── docs/metrics.md                 définition des métriques et pièges des données
-├── tests/                          210 tests (unitaires, Spark, Postgres, DAG)
+├── tests/                          213 tests (unitaires, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```
