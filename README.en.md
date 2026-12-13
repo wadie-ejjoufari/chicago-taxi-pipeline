@@ -6,6 +6,15 @@ An end-to-end data pipeline on the public [Chicago Taxi Trips](https://data.city
 
 By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, reconciled at every layer. On a 4-vCPU VM the full DAG takes about 9 minutes, 5 of which are spent downloading.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/dashboard-dark.png">
+    <img src="docs/img/dashboard-light.png" alt="Streamlit dashboard on Q1 2023: key figures, trips and revenue per day, top 10 pickup zones, payment types, hourly profile and data quality" width="760">
+  </picture>
+  <br>
+  <em>The dashboard (http://localhost:8501) after <code>make run</code> on Q1 2023.</em>
+</p>
+
 ## Contents
 
 1. [Prerequisites](#prerequisites)

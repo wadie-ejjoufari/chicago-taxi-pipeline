@@ -6,6 +6,15 @@ Pipeline de données de bout en bout sur le jeu de données public [Chicago Taxi
 
 Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajets, 36,95 M USD de revenus, réconciliés à chaque couche. Sur une VM de 4 vCPU, le DAG complet prend environ 9 minutes, dont 5 de téléchargement.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/dashboard-dark.png">
+    <img src="docs/img/dashboard-light.png" alt="Tableau de bord Streamlit sur le T1 2023 : indicateurs clés, trajets et revenu par jour, top 10 des zones, moyens de paiement, profil horaire et qualité des données" width="760">
+  </picture>
+  <br>
+  <em>Le tableau de bord (http://localhost:8501) après <code>make run</code> sur le T1 2023.</em>
+</p>
+
 ## Sommaire
 
 1. [Prérequis](#prérequis)
