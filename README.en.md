@@ -126,49 +126,27 @@ The busiest day of the quarter (2023-03-16) has 22,702 trips and fits in one pag
 flowchart LR
     soda["SODA API<br/>Chicago Taxi Trips"]
 
-    subgraph airflow["Airflow 2.11 (LocalExecutor) + PySpark 3.5 local[*]"]
-        direction TB
-        plan["plan_days"] --> ingest["ingest_bronze_day<br/>× N days, 4 in parallel"]
-        ingest --> summary["bronze_summary"]
-        summary --> silver_t["build_silver"]
-        silver_t --> gate_t["check_quality"]
-        gate_t --> gold_t["build_gold"]
-        gold_t --> publish_t["publish_postgres"]
-    end
-
     subgraph lake["MinIO: lake bucket"]
-        direction TB
-        bronze[("bronze/<br/>raw CSV per day<br/>+ manifest")]
-        silver[("silver/<br/>typed, deduplicated Parquet<br/>+ rejects table")]
-        gold[("gold/<br/>daily marts<br/>+ dim_zone")]
-        ops[("ops/quality/<br/>JSON reports")]
+        bronze[("bronze<br/>raw CSV per day<br/>+ manifest")]
+        silver[("silver<br/>typed, deduplicated Parquet<br/>+ rejects")]
+        gold[("gold<br/>daily marts<br/>+ dim_zone")]
     end
 
-    subgraph pg["PostgreSQL 16: analytics database"]
-        direction TB
-        mart[("mart<br/>gold tables")]
-        opsdb[("ops<br/>reports, run history")]
-        bi[("bi<br/>documented views")]
-    end
-
+    gate{"quality<br/>gate"}
+    pg[("PostgreSQL<br/>mart · ops · bi")]
     dash["Streamlit<br/>dashboard"]
-    sql["SQL / BI tool<br/>(bi_reader role)"]
+    sql["SQL / BI tool<br/>bi_reader role"]
 
-    soda --> ingest
-    ingest --> bronze
-    bronze --> silver_t --> silver
-    silver --> gold_t --> gold
-    silver_t --> ops
-    ops --> gate_t
-    gate_t --> ops
-    gold_t --> ops
-    gold --> publish_t
-    ops --> publish_t
-    publish_t --> mart & opsdb
-    mart --> bi
-    opsdb --> bi
-    bi --> dash & sql
+    soda -- "ingest_bronze_day<br/>1 task per day" --> bronze
+    bronze -- "build_silver<br/>Spark" --> silver
+    silver -- "check_quality" --> gate
+    gate -- "build_gold<br/>Spark" --> gold
+    gold -- "publish_postgres<br/>1 transaction" --> pg
+    pg --> dash
+    pg --> sql
 ```
+
+Each named arrow is a task of the Airflow DAG `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor); Spark runs inside the `build_silver` and `build_gold` tasks, in `local[*]`. Each layer's quality report goes to `ops/quality/` and then to the `ops` schema.
 
 ### Data lake layout
 

@@ -126,49 +126,27 @@ Le plus gros jour du trimestre (2023-03-16) compte 22 702 trajets et tient en un
 flowchart LR
     soda["API SODA<br/>Chicago Taxi Trips"]
 
-    subgraph airflow["Airflow 2.11 (LocalExecutor) + PySpark 3.5 local[*]"]
-        direction TB
-        plan["plan_days"] --> ingest["ingest_bronze_day<br/>× N jours, 4 en parallèle"]
-        ingest --> summary["bronze_summary"]
-        summary --> silver_t["build_silver"]
-        silver_t --> gate_t["check_quality"]
-        gate_t --> gold_t["build_gold"]
-        gold_t --> publish_t["publish_postgres"]
-    end
-
     subgraph lake["MinIO : bucket lake"]
-        direction TB
-        bronze[("bronze/<br/>CSV brut par jour<br/>+ manifeste")]
-        silver[("silver/<br/>Parquet typé, dédupliqué<br/>+ table des rejets")]
-        gold[("gold/<br/>marts journaliers<br/>+ dim_zone")]
-        ops[("ops/quality/<br/>rapports JSON")]
+        bronze[("bronze<br/>CSV brut par jour<br/>+ manifeste")]
+        silver[("silver<br/>Parquet typé, dédupliqué<br/>+ rejets")]
+        gold[("gold<br/>marts journaliers<br/>+ dim_zone")]
     end
 
-    subgraph pg["PostgreSQL 16 : base analytics"]
-        direction TB
-        mart[("mart<br/>tables gold")]
-        opsdb[("ops<br/>rapports, historique")]
-        bi[("bi<br/>vues documentées")]
-    end
-
+    gate{"porte de<br/>qualité"}
+    pg[("PostgreSQL<br/>mart · ops · bi")]
     dash["Tableau de bord<br/>Streamlit"]
-    sql["SQL / outil BI<br/>(rôle bi_reader)"]
+    sql["SQL / outil BI<br/>rôle bi_reader"]
 
-    soda --> ingest
-    ingest --> bronze
-    bronze --> silver_t --> silver
-    silver --> gold_t --> gold
-    silver_t --> ops
-    ops --> gate_t
-    gate_t --> ops
-    gold_t --> ops
-    gold --> publish_t
-    ops --> publish_t
-    publish_t --> mart & opsdb
-    mart --> bi
-    opsdb --> bi
-    bi --> dash & sql
+    soda -- "ingest_bronze_day<br/>1 tâche par jour" --> bronze
+    bronze -- "build_silver<br/>Spark" --> silver
+    silver -- "check_quality" --> gate
+    gate -- "build_gold<br/>Spark" --> gold
+    gold -- "publish_postgres<br/>1 transaction" --> pg
+    pg --> dash
+    pg --> sql
 ```
+
+Chaque flèche nommée est une tâche du DAG Airflow `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor) ; Spark tourne dans les tâches `build_silver` et `build_gold`, en `local[*]`. Les rapports de qualité de chaque couche vont dans `ops/quality/` puis dans le schéma `ops`.
 
 ### Disposition du datalake
 
