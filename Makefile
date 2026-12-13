@@ -17,7 +17,7 @@ ARGS ?=
 
 COMPOSE := docker compose
 TEST_COMPOSE := POSTGRES_HOST_PORT=0 docker compose -p chicago-taxi-test
-RUFF_IMAGE := python:3.13.7-slim
+RUFF_IMAGE := python:3.13.7-slim@sha256:5f55cdf0c5d9dc1a415637a5ccc4a9e18663ad203673173b8cda8f8dcacef689
 RUFF := docker run --rm -v "$(CURDIR)":/w -w /w -e RUFF_CACHE_DIR=/tmp/ruff $(RUFF_IMAGE) bash -c
 
 .PHONY: help up run quick test lint format ps logs psql down clean

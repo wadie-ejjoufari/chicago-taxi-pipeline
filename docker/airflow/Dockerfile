@@ -1,4 +1,4 @@
-FROM apache/airflow:2.11.2-python3.11
+FROM apache/airflow:2.11.2-python3.11@sha256:aac8468234dfa802c5ac4d6318bbf3b620793b55569ac230f584dc3c1f0ca49d
 
 USER root
 
