@@ -7,6 +7,7 @@ from fakes import FakeResponse, FakeSession, make_csv
 from taxi_pipeline.ingest.soda import (
     SODA_COLUMNS,
     SodaClient,
+    SodaClientError,
     SodaError,
     SodaSchemaError,
     count_csv_rows,
@@ -148,10 +149,18 @@ def test_gives_up_after_max_attempts():
 def test_client_errors_are_not_retried(status):
     soda, session, sleeps = client([FakeResponse(status, text="nope")])
 
-    with pytest.raises(SodaError, match=f"HTTP {status}"):
+    with pytest.raises(SodaClientError, match=f"HTTP {status}"):
         list(soda.iter_day_pages(DAY))
     assert len(session.calls) == 1
     assert sleeps == []
+
+
+def test_exhausted_retries_on_a_server_error_stay_retryable_for_airflow():
+    soda, _, _ = client([FakeResponse(503)] * 4)
+
+    with pytest.raises(SodaError, match="HTTP 503") as raised:
+        list(soda.iter_day_pages(DAY))
+    assert not isinstance(raised.value, SodaClientError)
 
 
 def test_count_day_uses_same_filter_and_json_endpoint():
