@@ -3,7 +3,8 @@ name: chicago-taxi
 x-airflow-common: &airflow-common
   image: chicago-taxi-airflow:local
   build:
-    context: docker/airflow
+    context: .
+    dockerfile: docker/airflow/Dockerfile
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
@@ -39,11 +40,8 @@ x-airflow-common: &airflow-common
     ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-analytics}
     ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
     BI_DB_USER: ${BI_DB_USER:-bi_reader}
-    PYTHONPATH: /opt/airflow/src
   volumes:
     - airflow-logs:/opt/airflow/logs
-    - ./dags:/opt/airflow/dags:ro
-    - ./src:/opt/airflow/src:ro
 
 services:
   postgres:
@@ -150,7 +148,8 @@ services:
   dashboard:
     image: chicago-taxi-dashboard:local
     build:
-      context: docker/dashboard
+      context: .
+      dockerfile: docker/dashboard/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
@@ -163,8 +162,6 @@ services:
       BI_DB_PASSWORD: ${BI_DB_PASSWORD:-bi_reader}
     ports:
       - "127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"
-    volumes:
-      - ./dashboard:/app:ro
 
 volumes:
   postgres-data:

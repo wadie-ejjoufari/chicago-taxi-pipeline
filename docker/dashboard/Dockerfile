@@ -6,10 +6,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_SERVER_HEADLESS=true \
     STREAMLIT_CLIENT_TOOLBAR_MODE=viewer
 
-COPY requirements.txt /tmp/requirements.txt
+COPY docker/dashboard/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements.txt \
     && pip check \
     && useradd --create-home --uid 10001 dashboard
+
+COPY dashboard/ /app/
 
 USER dashboard
 WORKDIR /app
