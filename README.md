@@ -112,7 +112,7 @@ Les mots de passe se changent dans `.env` avant le premier démarrage (voir [con
 ### Autres fenêtres et commandes
 
 ```bash
-make quick                                  # première semaine de 2023 seulement (~1,5 min)
+make quick                                  # première semaine de 2023 seulement (~2 min une fois les images construites)
 make run START=2023-02-01 END=2023-03-01    # n'importe quelle fenêtre, END exclu, 366 jours max
 make run FORCE=true                         # re-télécharge les jours bronze déjà présents
 make run QUALITY=warn                       # journalise les dépassements de la porte de qualité sans échouer
@@ -268,7 +268,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 | **Indicateurs plutôt que rejets** pour les valeurs plausibles mais douteuses | Ne jamais perdre un trajet payé, et rendre chaque exclusion visible et comptée. | Chaque KPI doit dire quels trajets il utilise : c'est fait dans [docs/metrics.md](docs/metrics.md) et dans les commentaires SQL. |
 | **PostgreSQL + vues `bi` documentées** comme couche d'exposition | Interface SQL standard pour la BI, droits en lecture seule, définitions au plus près des données. | Pas d'API REST. Les vues sont recréées à chaque publication (droits ré-appliqués). |
 | **Agrégats dans Postgres, trajets dans le lac** | L'énoncé demande des agrégats prêts à l'emploi, et les quatre marts répondent directement aux questions BI. Silver contient déjà une ligne propre et typée par trajet, en Parquet, lisible avec Spark, pyarrow ou DuckDB. | La BI ne peut pas découper librement en SQL par zone d'arrivée, compagnie ou origine et destination. Une table de faits au niveau du trajet (1,45 M de lignes par trimestre) ou un mart origine-destination serait l'étape suivante. |
-| **Publication avec pyarrow** plutôt que Spark JDBC | Une seule transaction pour toutes les tables, ce que Spark JDBC ne permet pas. Pas de JVM, environ 2 s. | Les marts doivent tenir en mémoire, ce qui est le cas : ils grandissent avec le nombre de jours, pas de trajets. |
+| **Publication avec pyarrow** plutôt que Spark JDBC | Une seule transaction pour toutes les tables, ce que Spark JDBC ne permet pas. Pas de JVM, quelques secondes (environ 6 s pour Q1). | Les marts doivent tenir en mémoire, ce qui est le cas : ils grandissent avec le nombre de jours, pas de trajets. |
 | **Tables Postgres décrites en Python** | Une seule source pour DDL, INSERT et détection de dérive. Un test vérifie qu'elles correspondent aux colonnes Parquet. | Pas d'outil de migration : une dérive est détectée et bloque la publication, mais doit être migrée à la main. |
 | **Streamlit** pour le tableau de bord | Léger, en Python, connecté aux vues `bi` comme n'importe quel outil BI. | Ce n'est pas un outil BI d'entreprise. Superset ou Metabase se brancheraient sur les mêmes vues. |
 | **Code installé dans les images** (paquet `taxi_pipeline`, DAG, tableau de bord) | Images autonomes, qui tournent sans le dépôt à côté. | Chaque modification du code demande une reconstruction ; `make up` et `make run` la lancent, en quelques secondes grâce au cache. |

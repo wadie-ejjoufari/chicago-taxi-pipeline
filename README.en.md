@@ -112,7 +112,7 @@ The passwords can be changed in `.env` before the first start (see [configuratio
 ### Other windows and commands
 
 ```bash
-make quick                                  # first week of 2023 only (~1.5 min)
+make quick                                  # first week of 2023 only (~2 min once the images are built)
 make run START=2023-02-01 END=2023-03-01    # any window, END exclusive, 366 days max
 make run FORCE=true                         # re-download bronze days already present
 make run QUALITY=warn                       # log quality gate breaches without failing
@@ -268,7 +268,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **Flags rather than rejects** for plausible but doubtful values | A paid trip is never lost, and every exclusion is visible and counted. | Each KPI has to state which trips it uses. That is done in [docs/metrics.md](docs/metrics.md) and in the SQL comments. |
 | **PostgreSQL + documented `bi` views** as the exposure layer | A standard SQL interface for BI, read-only access, and definitions that sit next to the data. | No REST API. The views are recreated on each publish, and the grants reapplied. |
 | **Aggregates in Postgres, trips in the lake** | The assignment asks for ready-to-use aggregates, and the four marts answer the BI questions directly. Silver already holds one clean, typed row per trip in Parquet, readable with Spark, pyarrow or DuckDB. | BI cannot slice freely in SQL by dropoff zone, company or origin and destination. A trip-level fact table (1.45 M rows per quarter) or an origin-destination mart would be the next step. |
-| **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; about 2 s. | The marts must fit in memory. They do: they grow with the number of days, not of trips. |
+| **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; a few seconds (about 6 s for Q1). | The marts must fit in memory. They do: they grow with the number of days, not of trips. |
 | **Postgres tables described in Python** | One source for the DDL, the INSERTs and drift detection. A test checks that they match the Parquet columns. | No migration tool: drift is detected and blocks the publish, but has to be migrated by hand. |
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
 | **Code installed in the images** (the `taxi_pipeline` package, the DAGs, the dashboard) | Self-contained images that run without the repository next to them. | Every code change needs a rebuild; `make up` and `make run` trigger it, and the cache keeps it to a few seconds. |
