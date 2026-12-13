@@ -2,6 +2,8 @@
 
 [Français](README.md) · **English**
 
+[![ci](https://github.com/wadie-ejjoufari/chicago-taxi-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/wadie-ejjoufari/chicago-taxi-pipeline/actions/workflows/ci.yml)
+
 An end-to-end data pipeline on the public [Chicago Taxi Trips](https://data.cityofchicago.org/Transportation/Taxi-Trips-2013-2023-/wrvz-psew) dataset. It downloads trips from the SODA API and lands them in an S3 data lake (MinIO) as bronze, silver and gold layers with PySpark. It then exposes the aggregates in PostgreSQL and a Streamlit dashboard. Airflow orchestrates it, and everything runs locally with Docker Compose.
 
 By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, reconciled at every layer. On a 4-vCPU VM the full DAG takes about 9 minutes, 5 of which are spent downloading.
@@ -266,7 +268,7 @@ The reports are in MinIO (`ops/quality/…`) and in Postgres (`bi.silver_quality
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
 | **`src/` mounted into the containers** | Fast development loop, with no image rebuild. | For production, the package should be installed in the image (the `pyproject.toml` is ready). |
 | **Pinned versions** (images, packages, SHA-256-checked jars), Airflow constraints | Reproducible builds and a clean `pip check`. | Upgrades are manual. |
-| **No CI yet** | The priority was a working pipeline and its tests. | `make lint` and `make test` exist; they still need wiring into GitHub Actions. |
+| **GitHub Actions CI** using the local commands | CI runs `make lint`, `make test` and `make quick`, exactly what a reviewer runs. | The images are rebuilt on every run, and the end-to-end job depends on the SODA API being up. |
 
 ## What the data shows
 
@@ -288,6 +290,7 @@ The reports are in MinIO (`ops/quality/…`) and in Postgres (`bi.silver_quality
   - DAG integrity.
 - The silver tests were checked by mutation: each bug deliberately introduced into the typing, reject and reconciliation rules makes the matching test fail.
 - `make lint`: ruff (pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify) and formatting.
+- **GitHub Actions CI**, on every pull request and on main: lint and Compose validation, then the test suite in the image, then an end-to-end `make quick` against the real API, checking the published data and the dashboard.
 - The Git history is split into small commits, merged through pull requests.
 
 ## Configuration
@@ -311,7 +314,7 @@ The default secrets are for local use only.
 ## What I would do with more time
 
 1. **Move to Airflow 3**, and to Spark 4 at the same time, before the 2.x line reaches end of maintenance. This means revalidating the trigger (API v2) and the recovery tests.
-2. **GitHub Actions CI**: lint, Compose validation, tests in the image, then an end-to-end run on a small window.
+2. **Faster and wider CI**: cache the images between runs, and run a nightly end-to-end job on a longer window.
 3. **Install the package in the image** instead of mounting `src/`, pin images by digest, lock the dependencies, and run the containers read-only.
 4. **A configurable quality gate** on reject and flag rates (for example, "more than 2% rejects blocks the publish"), with thresholds in the configuration. Today, reconciliation blocks a run but rates are only measured.
 5. **Delta Lake or Iceberg** for silver and gold: atomic writes, history, `MERGE`.
