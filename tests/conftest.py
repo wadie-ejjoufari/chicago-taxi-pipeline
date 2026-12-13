@@ -52,6 +52,8 @@ def pg():
 @pytest.fixture(scope="module")
 def gold_lake(spark, tmp_path_factory):
     from taxi_pipeline.gold.job import run_gold
+    from taxi_pipeline.quality_gate import run_gate
+    from taxi_pipeline.settings import QualitySettings
     from taxi_pipeline.silver.job import run_silver
 
     day_1, day_2 = PUBLISHED_DAYS
@@ -60,5 +62,6 @@ def gold_lake(spark, tmp_path_factory):
     seed_bronze(store, day_1, [trips_on(day_1, 3) + trips_on(day_1, 1, prefix="x", fare="bad")])
     seed_bronze(store, day_2, [trips_on(day_2, 2, pickup_community_area="32", payment_type="")])
     run_silver(spark, store, root.as_uri(), list(PUBLISHED_DAYS), "run-1")
+    run_gate(store, "run-1", QualitySettings(), enforce=False)
     run_gold(spark, store, root.as_uri(), list(PUBLISHED_DAYS), "run-1")
     return store

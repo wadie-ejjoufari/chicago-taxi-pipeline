@@ -21,7 +21,7 @@ from taxi_pipeline.settings import AnalyticsDbSettings
 from taxi_pipeline.storage import ObjectStore
 
 LOCK_KEY = 20230101
-REPORT_LAYERS = ("silver", "gold")
+REPORT_LAYERS = ("silver", "gate", "gold")
 
 log = logging.getLogger(__name__)
 
