@@ -380,7 +380,7 @@ The default secrets are for local use only.
 │   ├── settings.py, spark.py       validated configuration, Spark session
 │   └── trigger.py                  the trigger behind make run
 ├── dashboard/                      Streamlit app and its SQL queries
-├── docker/                         Airflow and dashboard images, Postgres and MinIO init
+├── docker/                         Airflow and dashboard images, Postgres init
 ├── docs/metrics.md                 metric definitions and data pitfalls
 ├── tests/                          210 tests (unit, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
