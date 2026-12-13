@@ -321,7 +321,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 
 ## Tests and code quality
 
-- `make test` runs **209 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
+- `make test` runs **210 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
   - unit: settings, the SODA client (retry matrix), bronze with an in-memory store, the quality gate, the trigger;
   - Spark: every reject reason, every flag, the duplicate tie-break, the midnight boundary, reconciliation, the marts, and the gold job on a real file system;
   - PostgreSQL: publishing, rollback, schema drift, documented views, `bi_reader` grants, the dashboard queries;
@@ -382,6 +382,6 @@ The default secrets are for local use only.
 ├── dashboard/                      Streamlit app and its SQL queries
 ├── docker/                         Airflow and dashboard images, Postgres and MinIO init
 ├── docs/metrics.md                 metric definitions and data pitfalls
-├── tests/                          209 tests (unit, Spark, Postgres, DAG)
+├── tests/                          210 tests (unit, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```
