@@ -67,6 +67,10 @@ The dashboard does exactly this. `top_pickup_zones` and `hourly_profile` do it t
 
 The gold task checks every table against silver before publishing: per day, trips and revenue match to the cent, and no key appears twice.
 
+## Quality gate
+
+Between silver and gold, the `check_quality` task compares the reject rate (over the window and on the worst day) and the share of clean trips failing each flag with configurable limits. A breach fails the run before anything is published, unless the run is started with `QUALITY=warn`. The checks, Q1 2023 values and default limits are listed in the [README](../README.en.md#quality-gate). The result of each run is `quality_gate_status` in `bi.pipeline_runs`.
+
 ## Things to know when reading the numbers
 
 - **Local time.** SODA timestamps are Chicago wall-clock time with no time zone. `trip_date` and `pickup_hour` are local. On the DST spring-forward day (2023-03-12) there is no 2 am hour, so that day has 23 hourly rows.

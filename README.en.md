@@ -43,7 +43,7 @@ make run
 
 1. builds the images and starts the stack (`docker compose up -d --build --wait`), waiting until every service is healthy;
 2. waits for the Airflow API, stops if any DAG fails to import, then triggers `chicago_taxi_pipeline` on Q1 2023;
-3. prints progress, then each stage's summary: bronze rows, silver reconciliation, gold checks, published rows;
+3. prints progress, then each stage's summary: bronze rows, silver reconciliation, quality gate, gold checks, published rows;
 4. exits with 0 on success, 1 on failure (listing the failed tasks), and 2 on timeout.
 
 Measured from a fresh clone on a 4-vCPU Linux VM: 82 s to build the images (base images already pulled), then 636 s for `make run`, 541 s of which are the DAG.
@@ -65,6 +65,7 @@ Then:
 make quick                                  # first week of 2023 only (~1.5 min)
 make run START=2023-02-01 END=2023-03-01    # any window, END exclusive, 366 days max
 make run FORCE=true                         # re-download bronze days already present
+make run QUALITY=warn                       # log quality gate breaches without failing
 make test                                   # the whole test suite, in an isolated Compose project
 make lint                                   # ruff check + format --check
 make psql                                   # psql on the analytics database
@@ -81,7 +82,7 @@ docker compose up -d --build --wait
 docker compose exec airflow-webserver python -m taxi_pipeline.trigger --start 2023-01-01 --end 2023-04-01
 ```
 
-You can also trigger the `chicago_taxi_pipeline` DAG from the Airflow UI (*Trigger DAG w/ config*). Its parameters are `start_date`, `end_date` (exclusive) and `force_download`.
+You can also trigger the `chicago_taxi_pipeline` DAG from the Airflow UI (*Trigger DAG w/ config*). Its parameters are `start_date`, `end_date` (exclusive), `force_download` and `enforce_quality_gate`.
 
 > **Stack created before the `bi_reader` role existed.** PostgreSQL only runs its init scripts on an empty volume. If the dashboard cannot connect, run `make clean` and then `make run`.
 
@@ -119,7 +120,8 @@ flowchart LR
         plan["plan_days"] --> ingest["ingest_bronze_day<br/>× N days, 4 in parallel"]
         ingest --> summary["bronze_summary"]
         summary --> silver_t["build_silver"]
-        silver_t --> gold_t["build_gold"]
+        silver_t --> gate_t["check_quality"]
+        gate_t --> gold_t["build_gold"]
         gold_t --> publish_t["publish_postgres"]
     end
 
@@ -146,6 +148,8 @@ flowchart LR
     bronze --> silver_t --> silver
     silver --> gold_t --> gold
     silver_t --> ops
+    ops --> gate_t
+    gate_t --> ops
     gold_t --> ops
     gold --> publish_t
     ops --> publish_t
@@ -182,7 +186,9 @@ Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` 
 
 ## What each layer does
 
-**Bronze: raw, partitioned, untouched.** For each day, the task:
+### Bronze: raw, partitioned, untouched
+
+For each day, the task:
 
 1. queries `count(*)`;
 2. downloads the CSV pages exactly as the API returns them into an `attempt=<id>` prefix, checking each page's header;
@@ -192,7 +198,9 @@ Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` 
 
 A day that is already present is skipped unless `force_download` is set. Even then, valid data is never deleted before its replacement is complete.
 
-**Silver: typed, deduplicated, checked.** Spark reads only the files listed in the manifests, with an explicit schema and `FAILFAST`.
+### Silver: typed, deduplicated, checked
+
+Spark reads only the files listed in the manifests, with an explicit schema and `FAILFAST`.
 
 - **Strict typing**: timestamps as `TIMESTAMP_NTZ` (Chicago local time); integers and amounts are validated with a regex before casting. `"7.6"` does not become `7` and `"47.004"` is not rounded: such values are rejected. Amounts are `decimal(10,2)`.
 - **Rejects** go to their own table, with the list of reasons and the raw row:
@@ -211,7 +219,25 @@ A day that is already present is skipped unless `force_download` is set. Even th
   - known pickup zone.
 - **Reconciliation**: for each day, bronze = clean + rejected. Otherwise the task fails, after writing its report.
 
-**Gold: business marts.**
+### Quality gate
+
+The `check_quality` task reads the silver report, without Spark, and compares each rate with a limit. If a limit is exceeded, the run fails before gold, so nothing is published. The gate report (`ops/quality/gate/…`) lists each check with its value, its limit and its result. It is published to `ops.quality_reports`, and its status shows in `bi.pipeline_runs` and on the dashboard.
+
+| Check | What it measures | Q1 2023 | Default limit |
+|---|---|---|---|
+| `reject_rate` | rejected rows / bronze rows, over the window | 0% | 1% |
+| `worst_day_reject_rate` | the same rate, on the worst day | 0% | 5% |
+| `invalid_duration` | clean trips with a missing or zero duration, or over 6 h | 2.07% | 5% |
+| `invalid_distance` | distance missing, zero or over 100 miles | 10.67% | 20% |
+| `invalid_end` | end missing or before the start | 0.003% | 1% |
+| `implausible_speed` | over 80 mph | 0.08% | 1% |
+| `amount_outlier` | fare or total of USD 1,000 or more | 0.002% | 0.1% |
+| `inconsistent_amount` | total different from the sum of its components | 27.06% | 40% |
+| `unknown_pickup` | unknown pickup zone | 6.06% | 15% |
+
+Each limit is at least twice the Q1 value, so the gate catches a source that degrades, not normal noise. Each one can be set with an environment variable (see [Configuration](#configuration)). To explore another period without being blocked, `make run QUALITY=warn` (or the `enforce_quality_gate=false` param) logs the breaches, marks the gate `warned` and lets the run continue.
+
+### Gold: business marts
 
 | Table | Grain | Contents |
 |---|---|---|
@@ -223,7 +249,9 @@ A day that is already present is skipped unless `force_download` is set. Even th
 
 All tables share one definition of the metrics. Duration and distance averages only use trips that are valid for that measure. Before publishing, each table is checked against silver day by day: same trips, same revenue to the cent, no duplicate keys.
 
-**Exposure.** The publish step reads the window's gold data with `pyarrow`, without Spark. It then writes to PostgreSQL in **a single transaction**, under an advisory lock:
+### Exposure
+
+The publish step reads the window's gold data with `pyarrow`, without Spark. It then writes to PostgreSQL in **a single transaction**, under an advisory lock:
 
 1. idempotent DDL;
 2. column drift detection;
@@ -243,12 +271,13 @@ Any error rolls the whole thing back.
 | *Clear* of a single task in Airflow | Each task can be replayed on its own without errors. |
 | SODA API slow or down | Retries on 429, 5xx, network errors and dropped responses, with exponential backoff, jitter and `Retry-After`. Fails immediately on other 4xx. |
 | Crash during a forced download | The manifest still points to the previous, complete attempt, so valid data stays in place. The unfinished attempt is deleted by the day's next successful ingest. |
+| Abnormal reject or flag rates | The quality gate fails before gold, naming each check that is over its limit, so nothing is published. Its report is written before the failure. |
 | Rows lost between layers | The task fails (bronze ≠ clean + rejects, or gold ≠ silver), and the report is written before the failure. |
 | Failure in the middle of the publish | Full rollback. Postgres keeps the previous version. |
 | Scheduler killed | `restart: unless-stopped` restarts it, and Airflow requeues orphaned tasks. |
 | Invalid window (reversed, empty, more than 366 days) | Refused before any processing. |
 
-The reports are in MinIO (`ops/quality/…`) and in Postgres (`bi.silver_quality_runs`, `bi.pipeline_runs`). The dashboard shows them in its *Data quality* section.
+The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgres (`ops.quality_reports`, `bi.silver_quality_runs`, `bi.pipeline_runs`). The dashboard shows them in its *Data quality* section.
 
 ## Technical choices and trade-offs
 
@@ -281,8 +310,8 @@ The reports are in MinIO (`ops/quality/…`) and in Postgres (`bi.silver_quality
 
 ## Tests and code quality
 
-- `make test` runs **191 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
-  - unit: settings, the SODA client (retry matrix), bronze with an in-memory store, the trigger;
+- `make test` runs **209 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
+  - unit: settings, the SODA client (retry matrix), bronze with an in-memory store, the quality gate, the trigger;
   - Spark: every reject reason, every flag, the duplicate tie-break, the midnight boundary, reconciliation, the marts, and the gold job on a real file system;
   - PostgreSQL: publishing, rollback, schema drift, documented views, `bi_reader` grants, the dashboard queries;
   - DAG integrity.
@@ -304,6 +333,8 @@ Every variable has a default, and [`.env.example`](.env.example) lists them all.
 | `AIRFLOW_FERNET_KEY`, `AIRFLOW_WEBSERVER_SECRET_KEY` | development values | Encryption of Airflow connections and sessions |
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `LAKE_BUCKET` | minioadmin, minioadmin, lake | Data lake |
 | `ANALYTICS_DB_*`, `BI_DB_USER`, `BI_DB_PASSWORD` | analytics, bi_reader | Exposure database and read-only role |
+| `QUALITY_MAX_REJECT_RATE`, `QUALITY_MAX_DAY_REJECT_RATE` | 0.01, 0.05 | Maximum share of rejects, over the window and on the worst day |
+| `QUALITY_MAX_<CHECK>_RATE` | see [the quality gate](#quality-gate) | Maximum share of clean trips hit by each flag, for example `QUALITY_MAX_UNKNOWN_PICKUP_RATE` |
 | `*_HOST_PORT` | 8080, 9000, 9001, 5433, 8501 | Ports published on 127.0.0.1 |
 
 The default secrets are for local use only.
@@ -313,7 +344,7 @@ The default secrets are for local use only.
 1. **Move to Airflow 3**, and to Spark 4 at the same time, before the 2.x line reaches end of maintenance. This means revalidating the trigger (API v2) and the recovery tests.
 2. **GitHub Actions CI**: lint, Compose validation, tests in the image, then an end-to-end run on a small window.
 3. **Install the package in the image** instead of mounting `src/`, pin images by digest, lock the dependencies, and run the containers read-only.
-4. **A configurable quality gate** on reject and flag rates (for example, "more than 2% rejects blocks the publish"), with thresholds in the configuration. Today, reconciliation blocks a run but rates are only measured.
+4. **A finer quality gate**: check flags day by day too (only rejects are checked per day today), compare each day with a rolling average rather than a fixed limit, and alert on warnings.
 5. **Delta Lake or Iceberg** for silver and gold: atomic writes, history, `MERGE`.
 6. **Incremental scheduling**: a daily run on D-1 with catch-up, instead of manually triggered windows.
 7. **Schema migrations** (Alembic or sqitch) instead of drift detection only.
@@ -325,7 +356,7 @@ The default secrets are for local use only.
 
 ```
 ├── dags/
-│   ├── chicago_taxi_pipeline.py    the DAG: plan → bronze × N → silver → gold → publish
+│   ├── chicago_taxi_pipeline.py    the DAG: plan → bronze × N → silver → quality gate → gold → publish
 │   └── smoke_spark_s3.py           Spark ↔ MinIO smoke test (manual trigger)
 ├── src/taxi_pipeline/
 │   ├── ingest/                     SODA client (pagination, retries), bronze (manifest)
@@ -333,11 +364,12 @@ The default secrets are for local use only.
 │   ├── gold/                       marts, dim_zone (CSV seed), job and checks
 │   ├── publish/                    Postgres tables, bi views, transactional publish
 │   ├── lake.py, storage.py         partition replacement, reports, S3 access
+│   ├── quality_gate.py             quality gate over the silver report
 │   ├── settings.py, spark.py       validated configuration, Spark session
 │   └── trigger.py                  the trigger behind make run
 ├── dashboard/                      Streamlit app and its SQL queries
 ├── docker/                         Airflow and dashboard images, Postgres and MinIO init
 ├── docs/metrics.md                 metric definitions and data pitfalls
-├── tests/                          191 tests (unit, Spark, Postgres, DAG)
+├── tests/                          209 tests (unit, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```
