@@ -21,7 +21,7 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
 
 1. **Run**: `make run` processes Q1 2023 in about 12 minutes the first time (build, download, processing). `make quick` processes a single week, in about 4 minutes from scratch.
 2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`), and the `bi` views from DBeaver ([connection settings](#connecting-to-postgresql)).
-3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.md).
+3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.en.md).
 
 ## Contents
 
@@ -225,7 +225,7 @@ lake/
 | `ops` | `quality_reports` (silver, gate and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
 | `bi` | 9 documented views: `daily_kpis`, `zone_daily`, `top_pickup_zones`, `hourly`, `hourly_profile`, `payment_daily`, `silver_quality_runs`, `pipeline_runs`, `data_coverage` | `bi_reader` (read-only, this schema only) |
 
-Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` shows the definitions. The metrics are detailed in [docs/metrics.md](docs/metrics.md).
+Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` shows the definitions. The metrics are detailed in [docs/metrics.en.md](docs/metrics.en.md).
 
 ## What each layer does
 
@@ -263,7 +263,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **MinIO + Parquet** partitioned by `trip_date` | S3-compatible, and Parquet is read everywhere (Spark, pyarrow, DuckDB). Day partitions match the unit of recovery. | The lake has no ACID transactions. I replace them with manifests, delete-and-rewrite of the window's partitions, and reconciliation. Delta or Iceberg would be the next step. |
 | **Bronze as raw CSV**, exactly as returned | True raw data that can be replayed and checked by SHA-256. Nothing is converted before silver. | Larger than Parquet: 644 MB of CSV against 112 MB in silver. Acceptable at this scale. |
 | **One day = one unit** of download, recovery and replacement | Fine-grained recovery, simple parallelism, idempotent re-runs. | Many small tasks on long windows (a run is capped at 366 days). |
-| **Flags rather than rejects** for plausible but doubtful values | A paid trip is never lost, and every exclusion is visible and counted. | Each KPI has to state which trips it uses. That is done in [docs/metrics.md](docs/metrics.md) and in the SQL comments. |
+| **Flags rather than rejects** for plausible but doubtful values | A paid trip is never lost, and every exclusion is visible and counted. | Each KPI has to state which trips it uses. That is done in [docs/metrics.en.md](docs/metrics.en.md) and in the SQL comments. |
 | **PostgreSQL + documented `bi` views** as the exposure layer | A standard SQL interface for BI, read-only access, and definitions that sit next to the data. | No REST API. The views are recreated on each publish, and the grants reapplied. |
 | **Aggregates in Postgres, trips in the lake** | The assignment asks for ready-to-use aggregates, and the four marts answer the BI questions directly. Silver already holds one clean, typed row per trip in Parquet, readable with Spark, pyarrow or DuckDB. | BI cannot slice freely in SQL by dropoff zone, company or origin and destination. A trip-level fact table (1.45 M rows per quarter) or an origin-destination mart would be the next step. |
 | **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; a few seconds (about 6 s for Q1). | The marts must fit in memory. They do: they grow with the number of days, not of trips. |

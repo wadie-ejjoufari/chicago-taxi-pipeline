@@ -1,51 +1,53 @@
-# Metrics
+# Métriques
 
-What every number on the dashboard and in the `bi` schema means, which trips it counts, and where it comes from. The same definitions are attached to each view and column in Postgres (`COMMENT ON`), so `\d+ bi.daily_kpis` in `make psql` shows them too.
+**Français** · [English](metrics.en.md) · [retour au README](../README.md)
 
-## Scope: which trips are counted
+Ce que signifie chaque chiffre du tableau de bord et du schéma `bi`, quels trajets il compte et d'où il vient. Les mêmes définitions sont attachées à chaque vue et à chaque colonne dans Postgres (`COMMENT ON`) : `\d+ bi.daily_kpis` dans `make psql` les affiche aussi.
 
-Every metric counts **clean trips** only: silver rows that passed all reject rules and are not duplicates.
+## Périmètre : quels trajets sont comptés
 
-| Stage | Rule | Effect |
+Chaque métrique ne compte que les **trajets propres** : les lignes silver qui ont passé toutes les règles de rejet et qui ne sont pas des doublons.
+
+| Étape | Règle | Effet |
 |---|---|---|
-| Bronze | Every trip the SODA API returns for the day (`trip_start_timestamp` in `[day, day + 1)`) | Raw CSV, checked against the API's `count(*)` |
-| Rejected | Missing `trip_id` or start time; a value that does not parse (timestamp, integer, decimal with more than 2 places); a start time outside its partition day; a negative amount; a duplicate `trip_id` | Row goes to `silver/taxi_trips_rejected` with its reasons and raw values |
-| Clean | Everything else | Row goes to `silver/taxi_trips` with soft quality flags |
+| Bronze | Tous les trajets que l'API SODA renvoie pour le jour (`trip_start_timestamp` dans `[jour, jour + 1)`) | CSV brut, vérifié contre le `count(*)` de l'API |
+| Rejeté | `trip_id` ou heure de début manquant ; valeur illisible (horodatage, entier, décimal à plus de 2 décimales) ; début hors du jour de la partition ; montant négatif ; doublon de `trip_id` | La ligne va dans `silver/taxi_trips_rejected` avec ses raisons et ses valeurs brutes |
+| Propre | Tout le reste | La ligne va dans `silver/taxi_trips` avec ses indicateurs de qualité |
 
-Bronze rows always equal clean plus rejected for every day. The silver task fails otherwise.
+Pour chaque jour, les lignes bronze sont toujours égales aux propres plus les rejetées. Sinon, la tâche silver échoue.
 
-Soft flags never remove a trip. They only narrow down which trips go into an average:
+Les indicateurs n'écartent jamais un trajet. Ils précisent seulement quels trajets entrent dans une moyenne :
 
-| Flag | True when | Used by |
+| Indicateur | Vrai quand | Utilisé par |
 |---|---|---|
-| `is_duration_valid` | `trip_seconds` is between 1 and 21,600 (6 h) | average duration |
-| `is_distance_valid` | `trip_miles` is above 0 and up to 100 | average distance |
-| `is_end_valid` | the end time exists and is not before the start | quality panel only |
-| `is_speed_plausible` | speed ≤ 80 mph (null unless duration and distance are valid) | quality panel only |
-| `is_amount_outlier` | fare or total ≥ 1,000 USD | revenue without outliers |
-| `is_amount_consistent` | `trip_total` equals fare + tips + tolls + extras within 0.01 USD | quality panel only |
-| `is_pickup_area_known` | pickup community area is between 1 and 77 | zone ranking |
+| `is_duration_valid` | `trip_seconds` est entre 1 et 21 600 (6 h) | durée moyenne |
+| `is_distance_valid` | `trip_miles` est au-dessus de 0 et au plus 100 | distance moyenne |
+| `is_end_valid` | l'heure de fin existe et n'est pas avant le début | panneau qualité seulement |
+| `is_speed_plausible` | vitesse ≤ 80 mph (nulle sauf si durée et distance sont valides) | panneau qualité seulement |
+| `is_amount_outlier` | course ou total ≥ 1 000 USD | revenu hors valeurs aberrantes |
+| `is_amount_consistent` | `trip_total` égale course + pourboires + péages + suppléments à 0,01 USD près | panneau qualité seulement |
+| `is_pickup_area_known` | la zone de prise en charge est entre 1 et 77 | classement des zones |
 
-## KPIs
+## KPI
 
-| KPI | Definition | Trips included | View and column |
+| KPI | Définition | Trajets inclus | Vue et colonne |
 |---|---|---|---|
-| Trips | Count of clean trips | all clean | `daily_kpis.trips` |
-| Revenue | Sum of `trip_total` (USD, exact decimal) | all clean; trips without a total add 0 | `daily_kpis.revenue_usd` |
-| Revenue without outliers | Revenue minus trips with a fare or total ≥ 1,000 USD | clean, not outliers | `daily_kpis.revenue_excl_outliers_usd` |
-| Revenue per trip | Average `trip_total` | clean trips with a total | `daily_kpis.avg_revenue_per_trip_usd` |
-| Average duration | Average `trip_seconds` / 60 | `is_duration_valid` | `daily_kpis.avg_trip_minutes` (with `duration_trips`) |
-| Average distance | Average `trip_miles` | `is_distance_valid` | `daily_kpis.avg_trip_miles` (with `distance_trips`) |
-| Tips to fare | Sum of tips / sum of fares | all clean | `daily_kpis.tip_to_fare_ratio` |
-| Top pickup zones | Zones ranked by trips; ties share a rank | `is_pickup_area_known` | `zone_daily.pickup_rank` (per day), `top_pickup_zones` (whole period) |
-| Zone share | Zone trips / all trips of the day (Unknown included in the denominator) | all clean | `zone_daily.trip_share` |
-| Hourly profile | Trips per pickup hour / number of days of that type (weekday or weekend) | all clean | `hourly_profile.avg_trips_per_day` |
-| Payment mix | Trips per payment type / all trips | all clean; a missing type is `Unknown` | `payment_daily.trip_share` |
-| Reject rate | Rejected rows / bronze rows | bronze | `silver_quality_runs.reject_rate` |
+| Trajets | Nombre de trajets propres | tous les propres | `daily_kpis.trips` |
+| Revenu | Somme de `trip_total` (USD, décimal exact) | tous les propres ; un trajet sans total compte pour 0 | `daily_kpis.revenue_usd` |
+| Revenu hors valeurs aberrantes | Revenu moins les trajets dont la course ou le total atteint 1 000 USD | propres, hors valeurs aberrantes | `daily_kpis.revenue_excl_outliers_usd` |
+| Revenu par trajet | Moyenne de `trip_total` | propres avec un total | `daily_kpis.avg_revenue_per_trip_usd` |
+| Durée moyenne | Moyenne de `trip_seconds` / 60 | `is_duration_valid` | `daily_kpis.avg_trip_minutes` (avec `duration_trips`) |
+| Distance moyenne | Moyenne de `trip_miles` | `is_distance_valid` | `daily_kpis.avg_trip_miles` (avec `distance_trips`) |
+| Pourboires sur course | Somme des pourboires / somme des courses | tous les propres | `daily_kpis.tip_to_fare_ratio` |
+| Zones de prise en charge en tête | Zones classées par trajets ; les ex æquo partagent un rang | `is_pickup_area_known` | `zone_daily.pickup_rank` (par jour), `top_pickup_zones` (sur la période) |
+| Part d'une zone | Trajets de la zone / tous les trajets du jour (Unknown inclus au dénominateur) | tous les propres | `zone_daily.trip_share` |
+| Profil horaire | Trajets par heure de prise en charge / nombre de jours de ce type (semaine ou week-end) | tous les propres | `hourly_profile.avg_trips_per_day` |
+| Répartition des paiements | Trajets par type de paiement / tous les trajets | tous les propres ; un type manquant devient `Unknown` | `payment_daily.trip_share` |
+| Taux de rejet | Lignes rejetées / lignes bronze | bronze | `silver_quality_runs.reject_rate` |
 
-### Averages over several days
+### Moyennes sur plusieurs jours
 
-Daily averages are not averaged again. Over a date range, an average is re-weighted by the number of trips it was computed on:
+Les moyennes journalières ne sont pas moyennées à nouveau. Sur une période, une moyenne est repondérée par le nombre de trajets sur lesquels elle a été calculée :
 
 ```sql
 SELECT sum(avg_trip_minutes * duration_trips) / nullif(sum(duration_trips), 0) AS avg_trip_minutes
@@ -53,51 +55,51 @@ FROM bi.daily_kpis
 WHERE trip_date >= '2023-01-01' AND trip_date < '2023-02-01';
 ```
 
-The dashboard does exactly this. `top_pickup_zones` and `hourly_profile` do it too.
+Le tableau de bord fait exactement cela, tout comme `top_pickup_zones` et `hourly_profile`.
 
-## Grain and keys
+## Grain et clés
 
-| Table (`mart`) | View (`bi`) | One row per |
+| Table (`mart`) | Vue (`bi`) | Une ligne par |
 |---|---|---|
 | `agg_daily` | `daily_kpis` | `trip_date` |
-| `agg_zone_daily` | `zone_daily` | `trip_date`, pickup community area (null for Unknown) |
+| `agg_zone_daily` | `zone_daily` | `trip_date`, zone de prise en charge (nulle pour Unknown) |
 | `agg_hourly` | `hourly`, `hourly_profile` | `trip_date`, `pickup_hour` |
 | `agg_payment_daily` | `payment_daily` | `trip_date`, `payment_type` |
-| `dim_zone` | (joined into the zone views) | community area, 1 to 77 |
+| `dim_zone` | (jointe dans les vues de zones) | zone (community area), de 1 à 77 |
 
-The gold task checks every table against silver before publishing: per day, trips and revenue match to the cent, and no key appears twice.
+Avant la publication, la tâche gold vérifie chaque table contre silver : pour chaque jour, les trajets et le revenu correspondent au centime près, et aucune clé n'apparaît deux fois.
 
-## Quality gate
+## Porte de qualité
 
-Between silver and gold, the `check_quality` task compares the reject rate (over the window and on the worst day) and the share of clean trips failing each flag with configurable limits. A breach fails the run before anything is published, unless the run is started with `QUALITY=warn`. The checks, Q1 2023 values and default limits are listed in [docs/layers.en.md](layers.en.md#quality-gate). The result of each run is `quality_gate_status` in `bi.pipeline_runs`.
+Entre silver et gold, la tâche `check_quality` compare à des limites configurables le taux de rejet (sur la fenêtre et sur le pire jour) et la part de trajets propres touchés par chaque indicateur. Un dépassement fait échouer le run avant toute publication, sauf si le run est lancé avec `QUALITY=warn`. Les contrôles, leurs valeurs sur Q1 2023 et les limites par défaut sont listés dans [le détail des couches](layers.md#porte-de-qualité). Le résultat de chaque run est `quality_gate_status` dans `bi.pipeline_runs`.
 
-## Things to know when reading the numbers
+## À savoir pour lire les chiffres
 
-- **Local time.** SODA timestamps are Chicago wall-clock time with no time zone. `trip_date` and `pickup_hour` are local. On the DST spring-forward day (2023-03-12) there is no 2 am hour, so that day has 23 hourly rows. On the fall-back day in November, 1 am holds two real hours, and a trip that crosses it can show an end before its start, which flags it as `is_end_valid = false`.
-- **The 0.50 USD gap.** About 27% of Q1 trips have a total exactly 0.50 USD above fare + tips + tolls + extras, almost all paid by card or mobile. The dataset has no column for this charge. Revenue uses `trip_total`, so it is included; `is_amount_consistent` flags these trips.
-- **Cash tips.** Tips are rarely recorded for cash trips, so `tip_to_fare_ratio` is low overall. Read it per payment type in `payment_daily`.
-- **Distance zeros.** About 11% of trips report 0 miles. They count as trips and revenue but not in the average distance.
-- **Zero rejects in Q1 2023.** The source is well-formed for this quarter. Quality problems show up as flags, not rejects.
-- **O'Hare.** It is the second zone by trips but by far the first by revenue (about a third of the total), because airport trips are long.
+- **Heure locale.** Les horodatages SODA sont en heure murale de Chicago, sans fuseau. `trip_date` et `pickup_hour` sont locaux. Le jour du passage à l'heure d'été (2023-03-12), il n'y a pas de 2 h du matin, donc ce jour compte 23 lignes horaires. Le jour du retour à l'heure d'hiver, en novembre, 1 h du matin regroupe deux heures réelles, et un trajet qui la traverse peut afficher une fin avant son début, ce qui le marque `is_end_valid = false`.
+- **L'écart de 0,50 USD.** Environ 27 % des trajets de Q1 ont un total supérieur d'exactement 0,50 USD à course + pourboires + péages + suppléments, presque tous payés par carte ou mobile. Le jeu de données n'a pas de colonne pour ce montant. Le revenu utilise `trip_total`, donc il l'inclut ; `is_amount_consistent` marque ces trajets.
+- **Pourboires en espèces.** Les pourboires sont rarement enregistrés pour les trajets payés en espèces, donc `tip_to_fare_ratio` est bas dans l'ensemble. Lisez-le par type de paiement dans `payment_daily`.
+- **Distances nulles.** Environ 11 % des trajets déclarent 0 mile. Ils comptent dans les trajets et le revenu, mais pas dans la distance moyenne.
+- **Zéro rejet sur Q1 2023.** La source est bien formée pour ce trimestre : les problèmes de qualité apparaissent dans les indicateurs, pas dans les rejets.
+- **O'Hare.** C'est la deuxième zone par trajets, mais de loin la première par revenu (environ un tiers du total), parce que les trajets vers l'aéroport sont longs.
 
-## Example queries (`make psql`, or any client connected as `bi_reader`)
+## Exemples de requêtes (`make psql`, ou tout client connecté en `bi_reader`)
 
 ```sql
--- Revenue and trips per week
+-- Revenu et trajets par semaine
 SELECT week_start, sum(trips) AS trips, sum(revenue_usd) AS revenue_usd
 FROM bi.daily_kpis GROUP BY week_start ORDER BY week_start;
 
--- Top 5 pickup zones in February 2023
+-- Les 5 premières zones de prise en charge en février 2023
 SELECT pickup_zone, sum(trips) AS trips
 FROM bi.zone_daily
 WHERE trip_date >= '2023-02-01' AND trip_date < '2023-03-01' AND pickup_community_area IS NOT NULL
 GROUP BY pickup_zone ORDER BY trips DESC LIMIT 5;
 
--- Busiest weekday hours
+-- Les heures les plus chargées en semaine
 SELECT pickup_hour, avg_trips_per_day FROM bi.hourly_profile
 WHERE NOT is_weekend ORDER BY avg_trips_per_day DESC LIMIT 3;
 
--- Is the data fresh and reconciled?
+-- Les données sont-elles fraîches et réconciliées ?
 SELECT * FROM bi.data_coverage;
 SELECT run_id, published_at, silver_status, gold_status FROM bi.pipeline_runs ORDER BY published_at DESC;
 ```
