@@ -312,7 +312,7 @@ Every variable has a default: [`.env.example`](.env.example) lists them all, and
 6. **Incremental scheduling**: a daily run on D-1 with catch-up, instead of manually triggered windows.
 7. **Schema migrations** (Alembic or sqitch) instead of drift detection only.
 8. **Observability**: StatsD metrics to Prometheus, alerts on failure, and data freshness tracked from `bi.data_coverage`.
-9. **Interactive dashboards**: a gold layer built for exploration, with a trip-level fact table and its dimensions (pickup and dropoff zones, company, payment type, date, hour) plus an origin-destination mart. The dashboard could then offer filters on dates, zones and payment types, drill-down from a day to its zones and hours, and charts that filter each other. Weather joined in would help explain demand.
+9. **Interactive dashboards**: a gold layer built for exploration, with a trip-level fact table and its dimensions (pickup and dropoff zones, company, payment type, date, hour) plus an origin-destination mart. On top of today's date filter, the dashboard could then offer filters on zones, company and payment type, drill-down from a day to its zones and hours, and charts that filter each other. Weather joined in would help explain demand.
 
 ## Repository layout
 

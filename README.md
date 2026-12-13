@@ -312,7 +312,7 @@ Toutes les variables ont une valeur par défaut : [`.env.example`](.env.example)
 6. **Planification incrémentale** : un run quotidien sur J-1 avec rattrapage, plutôt que des fenêtres déclenchées à la main.
 7. **Migrations de schéma** (Alembic ou sqitch) au lieu de la détection de dérive seule.
 8. **Observabilité** : métriques StatsD vers Prometheus, alertes sur échec, et fraîcheur des données suivie à partir de `bi.data_coverage`.
-9. **Tableaux de bord interactifs** : une couche gold pensée pour l'exploration, avec une table de faits au niveau du trajet et ses dimensions (zones de prise en charge et de dépose, compagnie, type de paiement, date, heure), plus un mart origine-destination. Le tableau de bord pourrait alors proposer des filtres sur les dates, les zones et les types de paiement, un passage d'un jour à ses zones et à ses heures, et des graphiques qui se filtrent entre eux. La météo jointe aiderait à expliquer la demande.
+9. **Tableaux de bord interactifs** : une couche gold pensée pour l'exploration, avec une table de faits au niveau du trajet et ses dimensions (zones de prise en charge et de dépose, compagnie, type de paiement, date, heure), plus un mart origine-destination. En plus du filtre de dates actuel, le tableau de bord pourrait alors proposer des filtres sur les zones, la compagnie et le type de paiement, un passage d'un jour à ses zones et à ses heures, et des graphiques qui se filtrent entre eux. La météo jointe aiderait à expliquer la demande.
 
 ## Organisation du dépôt
 
