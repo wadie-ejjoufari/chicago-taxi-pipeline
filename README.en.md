@@ -235,7 +235,7 @@ The short version. The details (manifest steps, typing rules, every reject reaso
 
 - **Bronze**: raw CSV per day, exactly as the API returns it, checked against `count(*)`. The manifest, written last, is the commit point.
 - **Silver**: strict typing, rejects with their reasons, deduplication on `trip_id`, and 7 quality flags that never drop a row. Each day reconciles: bronze = clean + rejected.
-- **Quality gate**: 9 rates compared with limits set at least twice above their Q1 values. A breach stops the run before gold.
+- **Quality gate**: 9 rates compared with limits set well above their Q1 values. A breach stops the run before gold.
 - **Gold**: 4 daily marts and `dim_zone`, each checked against silver to the cent.
 - **Exposure**: a single PostgreSQL transaction under an advisory lock, so any error rolls everything back.
 

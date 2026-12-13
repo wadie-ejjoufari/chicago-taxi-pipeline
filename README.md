@@ -235,7 +235,7 @@ La version courte. Le détail (étapes du manifeste, règles de typage, chaque r
 
 - **Bronze** : CSV brut par jour, tel que l'API le renvoie, vérifié contre `count(*)`. Le manifeste, écrit en dernier, est le point de validation.
 - **Silver** : typage strict, rejets avec leurs raisons, dédoublonnage sur `trip_id`, et 7 indicateurs de qualité qui n'écartent jamais une ligne. Chaque jour se réconcilie : bronze = propres + rejetées.
-- **Porte de qualité** : 9 taux comparés à des limites fixées au moins deux fois au-dessus de leurs valeurs de Q1. Un dépassement arrête le run avant gold.
+- **Porte de qualité** : 9 taux comparés à des limites fixées nettement au-dessus de leurs valeurs de Q1. Un dépassement arrête le run avant gold.
 - **Gold** : 4 marts journaliers et `dim_zone`, chacun vérifié contre silver au centime près.
 - **Exposition** : une seule transaction PostgreSQL sous verrou consultatif : toute erreur annule l'ensemble.
 

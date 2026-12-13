@@ -51,7 +51,7 @@ La tâche `check_quality` relit le rapport silver, sans Spark, et compare chaque
 | `inconsistent_amount` | total différent de la somme de ses composantes | 27,06 % | 40 % |
 | `unknown_pickup` | zone de prise en charge inconnue | 6,06 % | 15 % |
 
-Chaque limite est au moins deux fois au-dessus de la valeur de Q1 : la porte détecte une source qui se dégrade, pas le bruit normal. Chacune se règle par variable d'environnement (voir [Configuration](configuration.md)). Pour explorer une autre période sans être bloqué, `make run QUALITY=warn` (ou le paramètre `enforce_quality_gate=false`) journalise les dépassements, marque la porte `warned` et laisse le run continuer.
+Chaque limite laisse une marge nette au-dessus de sa valeur de Q1 : au moins deux fois pour sept des neuf contrôles, et 1,5 à 1,9 fois pour `inconsistent_amount` et `invalid_distance`, fréquents dans la source. La porte détecte une source qui se dégrade, pas le bruit normal. Chacune se règle par variable d'environnement (voir [Configuration](configuration.md)). Pour explorer une autre période sans être bloqué, `make run QUALITY=warn` (ou le paramètre `enforce_quality_gate=false`) journalise les dépassements, marque la porte `warned` et laisse le run continuer.
 
 ## Gold : marts métier
 
