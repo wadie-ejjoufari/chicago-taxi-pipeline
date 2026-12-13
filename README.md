@@ -17,6 +17,12 @@ Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajet
   <em>Le tableau de bord (http://localhost:8501) après <code>make run</code> sur le T1 2023.</em>
 </p>
 
+## Pour le relecteur
+
+1. **Lancer** : `make run` traite Q1 2023 en environ 12 minutes la première fois (build, téléchargement, traitement). `make quick` traite une seule semaine, en environ 4 minutes depuis zéro.
+2. **Regarder** : le [tableau de bord](http://localhost:8501), le DAG dans [Airflow](http://localhost:8080) (`admin` / `admin`), les couches du lac dans la [console MinIO](http://localhost:9001) (`minioadmin` / `minioadmin`).
+3. **Lire** : [les choix techniques et leurs arbitrages](#choix-techniques-et-arbitrages), [ce qui a été testé en cas de panne](#fiabilité--re-run-reprise-réconciliation), et [la définition de chaque KPI](docs/metrics.md).
+
 ## Sommaire
 
 1. [Prérequis](#prérequis)
@@ -126,49 +132,44 @@ Le plus gros jour du trimestre (2023-03-16) compte 22 702 trajets et tient en un
 flowchart LR
     soda["API SODA<br/>Chicago Taxi Trips"]
 
-    subgraph airflow["Airflow 2.11 (LocalExecutor) + PySpark 3.5 local[*]"]
-        direction TB
-        plan["plan_days"] --> ingest["ingest_bronze_day<br/>× N jours, 4 en parallèle"]
-        ingest --> summary["bronze_summary"]
-        summary --> silver_t["build_silver"]
-        silver_t --> gate_t["check_quality"]
-        gate_t --> gold_t["build_gold"]
-        gold_t --> publish_t["publish_postgres"]
+    subgraph lake["MinIO · bucket lake"]
+        direction LR
+        bronze[("bronze<br/>CSV brut par jour<br/>+ manifeste")]
+        silver[("silver<br/>Parquet typé, dédupliqué<br/>+ rejets")]
+        gate{"porte de<br/>qualité"}
+        gold[("gold<br/>marts journaliers<br/>+ dim_zone")]
+        reports[("ops/quality<br/>rapports JSON")]
     end
 
-    subgraph lake["MinIO : bucket lake"]
-        direction TB
-        bronze[("bronze/<br/>CSV brut par jour<br/>+ manifeste")]
-        silver[("silver/<br/>Parquet typé, dédupliqué<br/>+ table des rejets")]
-        gold[("gold/<br/>marts journaliers<br/>+ dim_zone")]
-        ops[("ops/quality/<br/>rapports JSON")]
-    end
-
-    subgraph pg["PostgreSQL 16 : base analytics"]
+    subgraph pg["PostgreSQL 16 · analytics"]
         direction TB
         mart[("mart<br/>tables gold")]
-        opsdb[("ops<br/>rapports, historique")]
-        bi[("bi<br/>vues documentées")]
+        opsdb[("ops<br/>rapports, historique des runs")]
+        bi[["bi<br/>vues documentées"]]
     end
 
-    dash["Tableau de bord<br/>Streamlit"]
-    sql["SQL / outil BI<br/>(rôle bi_reader)"]
+    subgraph use["Consommateurs"]
+        direction TB
+        dash["Tableau de bord<br/>Streamlit"]
+        sql["SQL / outil BI<br/>rôle bi_reader"]
+    end
 
-    soda --> ingest
-    ingest --> bronze
-    bronze --> silver_t --> silver
-    silver --> gold_t --> gold
-    silver_t --> ops
-    ops --> gate_t
-    gate_t --> ops
-    gold_t --> ops
-    gold --> publish_t
-    ops --> publish_t
-    publish_t --> mart & opsdb
+    soda -- "ingest_bronze_day<br/>1 tâche par jour" --> bronze
+    bronze -- "build_silver" --> silver
+    silver -- "check_quality" --> gate
+    gate -- "build_gold" --> gold
+    gold -- "publish_postgres<br/>1 transaction" --> mart
+    silver -.-> reports
+    gate -.-> reports
+    gold -.-> reports
+    reports -. "publish_postgres" .-> opsdb
     mart --> bi
     opsdb --> bi
-    bi --> dash & sql
+    bi --> dash
+    bi --> sql
 ```
+
+Chaque flèche nommée est une tâche du DAG Airflow `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor) ; Spark tourne dans les tâches `build_silver` et `build_gold`, en `local[*]`. Les flèches pointillées portent les rapports de qualité.
 
 ### Disposition du datalake
 
@@ -284,8 +285,8 @@ La moindre erreur annule tout.
 | Panne pendant un téléchargement forcé | Le manifeste pointe toujours vers la tentative précédente, complète, donc les données valides restent en place. La tentative inachevée est supprimée à la prochaine ingestion réussie du jour. |
 | Taux de rejets ou d'indicateurs anormal | La porte de qualité échoue avant gold, en nommant chaque contrôle dépassé : rien n'est publié. Son rapport est écrit avant l'échec. |
 | Lignes perdues entre couches | La tâche échoue (bronze ≠ propres + rejets, ou gold ≠ silver), et le rapport est écrit avant l'échec. |
-| Échec au milieu de la publication | Rollback complet. Postgres garde la version précédente. |
-| Planificateur tué | `restart: unless-stopped` le relance. Airflow remet les tâches orphelines en file. |
+| Panne au milieu de la publication (testé : planificateur tué alors que les quatre marts étaient déjà réécrits dans la transaction ouverte) | Rollback complet : les lignes publiées sont identiques avant et après. La relance automatique publie ensuite normalement. |
+| Planificateur tué en pleine tâche (testé : `kill -9` pendant `build_silver`) | Docker relance le conteneur (`restart: unless-stopped`). Airflow repère la tâche orpheline après environ 5 minutes sans signal de vie et la relance ; le run se termine avec succès. |
 | Fenêtre invalide (inversée, vide, plus de 366 jours) | Refusée avant tout traitement. |
 
 Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et dans Postgres (`ops.quality_reports`, `bi.silver_quality_runs`, `bi.pipeline_runs`). Le tableau de bord les affiche dans sa section *Data quality*.
@@ -368,8 +369,7 @@ Les secrets par défaut ne conviennent qu'à un usage local.
 
 ```
 ├── dags/
-│   ├── chicago_taxi_pipeline.py    le DAG : plan → bronze × N → silver → porte de qualité → gold → publish
-│   └── smoke_spark_s3.py           test de fumée Spark ↔ MinIO (déclenchement manuel)
+│   └── chicago_taxi_pipeline.py    le DAG : plan → bronze × N → silver → porte de qualité → gold → publish
 ├── src/taxi_pipeline/
 │   ├── ingest/                     client SODA (pagination, nouvelles tentatives), bronze (manifeste)
 │   ├── silver/                     schéma, typage, rejets, indicateurs, job et réconciliation

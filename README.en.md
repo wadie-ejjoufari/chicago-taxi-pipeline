@@ -17,6 +17,12 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
   <em>The dashboard (http://localhost:8501) after <code>make run</code> on Q1 2023.</em>
 </p>
 
+## For reviewers
+
+1. **Run**: `make run` processes Q1 2023 in about 12 minutes the first time (build, download, processing). `make quick` processes a single week, in about 4 minutes from scratch.
+2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`).
+3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.md).
+
 ## Contents
 
 1. [Prerequisites](#prerequisites)
@@ -126,49 +132,44 @@ The busiest day of the quarter (2023-03-16) has 22,702 trips and fits in one pag
 flowchart LR
     soda["SODA API<br/>Chicago Taxi Trips"]
 
-    subgraph airflow["Airflow 2.11 (LocalExecutor) + PySpark 3.5 local[*]"]
-        direction TB
-        plan["plan_days"] --> ingest["ingest_bronze_day<br/>× N days, 4 in parallel"]
-        ingest --> summary["bronze_summary"]
-        summary --> silver_t["build_silver"]
-        silver_t --> gate_t["check_quality"]
-        gate_t --> gold_t["build_gold"]
-        gold_t --> publish_t["publish_postgres"]
+    subgraph lake["MinIO · lake bucket"]
+        direction LR
+        bronze[("bronze<br/>raw CSV per day<br/>+ manifest")]
+        silver[("silver<br/>typed, deduplicated Parquet<br/>+ rejects")]
+        gate{"quality<br/>gate"}
+        gold[("gold<br/>daily marts<br/>+ dim_zone")]
+        reports[("ops/quality<br/>JSON reports")]
     end
 
-    subgraph lake["MinIO: lake bucket"]
-        direction TB
-        bronze[("bronze/<br/>raw CSV per day<br/>+ manifest")]
-        silver[("silver/<br/>typed, deduplicated Parquet<br/>+ rejects table")]
-        gold[("gold/<br/>daily marts<br/>+ dim_zone")]
-        ops[("ops/quality/<br/>JSON reports")]
-    end
-
-    subgraph pg["PostgreSQL 16: analytics database"]
+    subgraph pg["PostgreSQL 16 · analytics"]
         direction TB
         mart[("mart<br/>gold tables")]
         opsdb[("ops<br/>reports, run history")]
-        bi[("bi<br/>documented views")]
+        bi[["bi<br/>documented views"]]
     end
 
-    dash["Streamlit<br/>dashboard"]
-    sql["SQL / BI tool<br/>(bi_reader role)"]
+    subgraph use["Consumers"]
+        direction TB
+        dash["Streamlit<br/>dashboard"]
+        sql["SQL / BI tool<br/>bi_reader role"]
+    end
 
-    soda --> ingest
-    ingest --> bronze
-    bronze --> silver_t --> silver
-    silver --> gold_t --> gold
-    silver_t --> ops
-    ops --> gate_t
-    gate_t --> ops
-    gold_t --> ops
-    gold --> publish_t
-    ops --> publish_t
-    publish_t --> mart & opsdb
+    soda -- "ingest_bronze_day<br/>1 task per day" --> bronze
+    bronze -- "build_silver" --> silver
+    silver -- "check_quality" --> gate
+    gate -- "build_gold" --> gold
+    gold -- "publish_postgres<br/>1 transaction" --> mart
+    silver -.-> reports
+    gate -.-> reports
+    gold -.-> reports
+    reports -. "publish_postgres" .-> opsdb
     mart --> bi
     opsdb --> bi
-    bi --> dash & sql
+    bi --> dash
+    bi --> sql
 ```
+
+Each named arrow is a task of the Airflow DAG `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor); Spark runs inside the `build_silver` and `build_gold` tasks, in `local[*]`. Dotted arrows carry the quality reports.
 
 ### Data lake layout
 
@@ -284,8 +285,8 @@ Any error rolls the whole thing back.
 | Crash during a forced download | The manifest still points to the previous, complete attempt, so valid data stays in place. The unfinished attempt is deleted by the day's next successful ingest. |
 | Abnormal reject or flag rates | The quality gate fails before gold, naming each check that is over its limit, so nothing is published. Its report is written before the failure. |
 | Rows lost between layers | The task fails (bronze ≠ clean + rejects, or gold ≠ silver), and the report is written before the failure. |
-| Failure in the middle of the publish | Full rollback. Postgres keeps the previous version. |
-| Scheduler killed | `restart: unless-stopped` restarts it, and Airflow requeues orphaned tasks. |
+| Crash in the middle of the publish (tested: scheduler killed while the four marts were already rewritten in the open transaction) | Full rollback: the published rows are identical before and after. The automatic retry then publishes normally. |
+| Scheduler killed mid-task (tested: `kill -9` during `build_silver`) | Docker restarts the container (`restart: unless-stopped`). Airflow spots the orphaned task after about 5 minutes without a heartbeat and retries it; the run then succeeds. |
 | Invalid window (reversed, empty, more than 366 days) | Refused before any processing. |
 
 The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgres (`ops.quality_reports`, `bi.silver_quality_runs`, `bi.pipeline_runs`). The dashboard shows them in its *Data quality* section.
@@ -368,8 +369,7 @@ The default secrets are for local use only.
 
 ```
 ├── dags/
-│   ├── chicago_taxi_pipeline.py    the DAG: plan → bronze × N → silver → quality gate → gold → publish
-│   └── smoke_spark_s3.py           Spark ↔ MinIO smoke test (manual trigger)
+│   └── chicago_taxi_pipeline.py    the DAG: plan → bronze × N → silver → quality gate → gold → publish
 ├── src/taxi_pipeline/
 │   ├── ingest/                     SODA client (pagination, retries), bronze (manifest)
 │   ├── silver/                     schema, typing, rejects, flags, job and reconciliation
