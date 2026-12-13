@@ -5,6 +5,7 @@ import pytest
 
 from taxi_pipeline.trigger import (
     ApiError,
+    _error_detail,
     build_conf,
     failed_tasks,
     new_run_id,
@@ -16,8 +17,18 @@ from taxi_pipeline.trigger import (
 
 
 class FakeApi:
-    def __init__(self, run_states, task_states=None, import_errors=(), dag_ready_after=0):
+    def __init__(
+        self,
+        run_states,
+        task_states=None,
+        import_errors=(),
+        dag_ready_after=0,
+        ready_error_status=0,
+        poll_errors=0,
+    ):
         self.run_states = list(run_states)
+        self.ready_error_status = ready_error_status
+        self.poll_errors = poll_errors
         self.task_states = task_states or [{"task_id": "plan_days", "state": "success"}]
         self.import_errors = list(import_errors)
         self.dag_ready_after = dag_ready_after
@@ -28,7 +39,7 @@ class FakeApi:
         if path == "/dags/chicago_taxi_pipeline" and method == "GET":
             if self.dag_ready_after:
                 self.dag_ready_after -= 1
-                raise ApiError(0, "connection refused")
+                raise ApiError(self.ready_error_status, "not ready")
             return {"is_paused": True}
         if path == "/importErrors":
             return {"import_errors": self.import_errors}
@@ -37,6 +48,9 @@ class FakeApi:
         if "/xcomEntries/" in path:
             return {"value": {"status": "ok"}}
         if method == "GET" and "/dagRuns/" in path:
+            if self.poll_errors:
+                self.poll_errors -= 1
+                raise ApiError(0, "connection reset")
             state = self.run_states.pop(0) if len(self.run_states) > 1 else self.run_states[0]
             return {"state": state}
         return {}
@@ -119,6 +133,35 @@ def test_gives_up_when_the_api_never_answers():
 
     with pytest.raises(SystemExit, match="not ready after 20s"):
         wait_until_ready(api, 20, sleep=lambda _: None, clock=lambda: next(ticks))
+
+
+def test_error_detail_falls_back_to_the_title():
+    body = b'{"detail": null, "status": 403, "title": "Forbidden"}'
+
+    assert _error_detail(body) == "Forbidden"
+
+
+def test_rejected_credentials_stop_at_once():
+    api = FakeApi(["success"], dag_ready_after=10**6, ready_error_status=401)
+    naps = []
+
+    with pytest.raises(SystemExit, match="AIRFLOW_ADMIN_PASSWORD"):
+        wait_until_ready(api, 300, sleep=naps.append)
+    assert naps == []
+
+
+def test_transient_api_errors_while_polling_are_retried(capsys):
+    api = FakeApi(["running", "success"], poll_errors=2)
+
+    assert run(args(), api) == 0
+    assert capsys.readouterr().err.count("retrying") == 2
+
+
+def test_losing_the_api_while_polling_leaves_the_run_going(capsys):
+    api = FakeApi(["running"], poll_errors=10**6)
+
+    assert run(args(), api) == 2
+    assert "keeps going" in capsys.readouterr().err
 
 
 def test_successful_run_unpauses_triggers_and_reports(capsys):

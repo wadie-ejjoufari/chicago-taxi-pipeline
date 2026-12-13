@@ -79,7 +79,7 @@ def chicago_taxi_pipeline():
         from dataclasses import asdict
 
         from taxi_pipeline.ingest.bronze import ingest_day
-        from taxi_pipeline.ingest.soda import SodaClient, SodaSchemaError
+        from taxi_pipeline.ingest.soda import SodaClient, SodaClientError, SodaSchemaError
         from taxi_pipeline.settings import Settings
         from taxi_pipeline.storage import S3Store
 
@@ -93,7 +93,7 @@ def chicago_taxi_pipeline():
                 store,
                 force=bool(params.get("force_download", False)),
             )
-        except SodaSchemaError as exc:
+        except (SodaClientError, SodaSchemaError) as exc:
             raise AirflowFailException(str(exc)) from exc
         return asdict(result)
 

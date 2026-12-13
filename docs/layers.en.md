@@ -24,11 +24,11 @@ Spark reads only the files listed in the manifests, with an explicit schema and 
   - unparseable value;
   - start outside the partition's day;
   - negative amount;
-  - duplicate `trip_id`. Ties are broken deterministically: the earliest attempt, then the file, then the row hash.
+  - duplicate `trip_id` within the processed window. Ties are broken deterministically: the earliest attempt, then the file, then the row hash.
 - **Quality flags** stay on the clean rows; they never drop them:
   - duration from 1 s to 6 h;
   - distance above 0 and up to 100 miles;
-  - end after start;
+  - end present and not before the start;
   - speed at most 80 mph;
   - amount of USD 1,000 or more;
   - total consistent with its components;
@@ -51,7 +51,7 @@ The `check_quality` task reads the silver report, without Spark, and compares ea
 | `inconsistent_amount` | total different from the sum of its components | 27.06% | 40% |
 | `unknown_pickup` | unknown pickup zone | 6.06% | 15% |
 
-Each limit is at least twice the Q1 value, so the gate catches a source that degrades, not normal noise. Each one can be set with an environment variable (see [Configuration](configuration.en.md)). To explore another period without being blocked, `make run QUALITY=warn` (or the `enforce_quality_gate=false` param) logs the breaches, marks the gate `warned` and lets the run continue.
+Each limit leaves clear headroom above its Q1 value: at least twice for seven of the nine checks, and 1.5 to 1.9 times for `inconsistent_amount` and `invalid_distance`, which are common in the source. The gate catches a source that degrades, not normal noise. Each one can be set with an environment variable (see [Configuration](configuration.en.md)). To explore another period without being blocked, `make run QUALITY=warn` (or the `enforce_quality_gate=false` param) logs the breaches, marks the gate `warned` and lets the run continue.
 
 ## Gold: business marts
 
@@ -71,9 +71,9 @@ The publish step reads the window's gold data with `pyarrow`, without Spark. It 
 
 1. idempotent DDL;
 2. column drift detection;
-3. `dim_zone` upsert;
-4. for each mart, `DELETE` then `INSERT` of the window's days only, followed by a check of the stored rows, trips and revenue;
-5. the `bi` views and grants are recreated;
+3. the `bi` views and grants are recreated;
+4. `dim_zone` upsert;
+5. for each mart, `DELETE` then `INSERT` of the window's days only, followed by a check of the stored rows, trips and revenue;
 6. the quality reports and the run are recorded.
 
 Any error rolls the whole thing back.

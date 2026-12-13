@@ -60,6 +60,10 @@ class SodaSchemaError(SodaError):
     pass
 
 
+class SodaClientError(SodaError):
+    pass
+
+
 @dataclass(frozen=True)
 class Page:
     day: date
@@ -176,7 +180,8 @@ class SodaClient:
                     attempt, response.headers.get("Retry-After"), f"HTTP {response.status_code}"
                 )
                 continue
-            raise SodaError(
+            error = SodaError if response.status_code in RETRYABLE_STATUS else SodaClientError
+            raise error(
                 f"SODA returned HTTP {response.status_code} after {attempt} attempt(s): "
                 f"{response.text[:200]}"
             )

@@ -24,11 +24,11 @@ Spark relit uniquement les fichiers listés dans les manifestes, avec un schéma
   - valeur illisible ;
   - début hors du jour de la partition ;
   - montant négatif ;
-  - doublon de `trip_id`. Le départage est déterministe : la tentative la plus ancienne, puis le fichier, puis le hash de la ligne.
+  - doublon de `trip_id` dans la fenêtre traitée. Le départage est déterministe : la tentative la plus ancienne, puis le fichier, puis le hash de la ligne.
 - **Indicateurs de qualité** conservés sur les lignes propres, sans les écarter :
   - durée de 1 s à 6 h ;
   - distance de plus de 0 à 100 miles ;
-  - fin après le début ;
+  - fin présente et pas avant le début ;
   - vitesse de 80 mph au plus ;
   - montant d'au moins 1 000 USD ;
   - total cohérent avec ses composantes ;
@@ -51,7 +51,7 @@ La tâche `check_quality` relit le rapport silver, sans Spark, et compare chaque
 | `inconsistent_amount` | total différent de la somme de ses composantes | 27,06 % | 40 % |
 | `unknown_pickup` | zone de prise en charge inconnue | 6,06 % | 15 % |
 
-Chaque limite est au moins deux fois au-dessus de la valeur de Q1 : la porte détecte une source qui se dégrade, pas le bruit normal. Chacune se règle par variable d'environnement (voir [Configuration](configuration.md)). Pour explorer une autre période sans être bloqué, `make run QUALITY=warn` (ou le paramètre `enforce_quality_gate=false`) journalise les dépassements, marque la porte `warned` et laisse le run continuer.
+Chaque limite laisse une marge nette au-dessus de sa valeur de Q1 : au moins deux fois pour sept des neuf contrôles, et 1,5 à 1,9 fois pour `inconsistent_amount` et `invalid_distance`, fréquents dans la source. La porte détecte une source qui se dégrade, pas le bruit normal. Chacune se règle par variable d'environnement (voir [Configuration](configuration.md)). Pour explorer une autre période sans être bloqué, `make run QUALITY=warn` (ou le paramètre `enforce_quality_gate=false`) journalise les dépassements, marque la porte `warned` et laisse le run continuer.
 
 ## Gold : marts métier
 
@@ -71,9 +71,9 @@ La publication relit le gold de la fenêtre avec `pyarrow`, sans Spark. Elle éc
 
 1. DDL idempotent ;
 2. détection de dérive de colonnes ;
-3. `dim_zone` en upsert ;
-4. pour chaque mart, `DELETE` puis `INSERT` des jours de la fenêtre seulement, puis vérification des lignes, trajets et revenus stockés ;
-5. recréation des vues `bi` et des droits ;
+3. recréation des vues `bi` et des droits ;
+4. `dim_zone` en upsert ;
+5. pour chaque mart, `DELETE` puis `INSERT` des jours de la fenêtre seulement, puis vérification des lignes, trajets et revenus stockés ;
 6. enregistrement des rapports de qualité et du run.
 
 La moindre erreur annule tout.

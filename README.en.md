@@ -20,8 +20,8 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
 ## For reviewers
 
 1. **Run**: `make run` processes Q1 2023 in about 12 minutes the first time (build, download, processing). `make quick` processes a single week, in about 4 minutes from scratch.
-2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`).
-3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.md).
+2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`), and the `bi` views from DBeaver ([connection settings](#connecting-to-postgresql)).
+3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.en.md).
 
 ## Contents
 
@@ -40,10 +40,10 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
 
 ## Prerequisites
 
-- **Docker** with **Docker Compose v2.20 or later** (for `up --wait`). Tested with Docker 29 and Compose 2.40 on Linux x86_64.
+- **Docker** with **Docker Compose v2.20 or later** (for `up --wait`). Tested with Docker 29 and Compose 2.40.
 - **GNU make**, recommended but optional (the equivalent commands are listed below).
 - About **8 GB of RAM** and **10 GB of disk** free for Docker. The images take about 4 GB, and the quarter takes about 760 MB in MinIO.
-- **Outbound Internet access** to `data.cityofchicago.org` (SODA API), plus Docker Hub, PyPI and Maven Central for the first build.
+- **Outbound Internet access** to `data.cityofchicago.org` (SODA API), plus, for the first build, Docker Hub, PyPI, Maven Central (or its Google mirror), GitHub (the Airflow constraints file) and the Debian package mirrors.
 - Free ports on `127.0.0.1`: 8080 (Airflow), 9000 and 9001 (MinIO), 5433 (PostgreSQL), 8501 (dashboard). Each one can be changed in `.env`.
 
 No Python is needed on the host: the trigger runs inside a container.
@@ -63,7 +63,7 @@ make run
 3. prints progress, then each stage's summary: bronze rows, silver reconciliation, quality gate, gold checks, published rows;
 4. exits with 0 on success, 1 on failure (listing the failed tasks), and 2 on timeout.
 
-Measured from a fresh clone on a 4-vCPU Linux VM: 82 s to build the images (base images already pulled), then 636 s for `make run`, 541 s of which are the DAG.
+Measured from a fresh clone on a 4-vCPU VM: 82 s to build the images (base images already pulled), then 636 s for `make run`, 541 s of which are the DAG.
 
 `.env` is optional because every variable has a default. To change a port or a password, copy `.env.example` to `.env` and edit it.
 
@@ -74,12 +74,45 @@ Then:
 | Dashboard | http://localhost:8501 | none |
 | Airflow | http://localhost:8080 | `admin` / `admin` |
 | MinIO console (the data lake) | http://localhost:9001 | `minioadmin` / `minioadmin` |
-| PostgreSQL, `analytics` database | `localhost:5433`, or `make psql` | `bi_reader` / `bi_reader` (read-only) |
+| PostgreSQL, `analytics` database | `localhost:5433`, from a SQL client such as DBeaver | `bi_reader` / `bi_reader` (read-only) |
+
+### Connecting to PostgreSQL
+
+In DBeaver (*New connection* → *PostgreSQL*), or any SQL client such as pgAdmin, DataGrip or a BI tool:
+
+| Setting | Value |
+|---|---|
+| Host | `localhost` |
+| Port | `5433` |
+| Database | `analytics` |
+| User / password | `bi_reader` / `bi_reader` |
+
+From a terminal, `docker compose exec postgres psql -U bi_reader -d analytics` opens the same session with the `psql` client inside the container. With `psql` installed locally: `psql "postgresql://bi_reader:bi_reader@localhost:5433/analytics"`.
+
+To start with:
+
+```sql
+SELECT * FROM bi.data_coverage;                        -- days, trips and revenue published
+SELECT * FROM bi.daily_kpis ORDER BY trip_date;        -- one row per day
+SELECT * FROM bi.top_pickup_zones LIMIT 10;
+```
+
+Every view and column carries a description, which DBeaver shows in its *Properties* tab and `psql` shows with `\d+ bi.daily_kpis`.
+
+The instance has three roles, created on the first start of an empty volume:
+
+| Role | Default password | What it can do | Who uses it |
+|---|---|---|---|
+| `bi_reader` | `bi_reader` | Read the 9 views of the `bi` schema in the `analytics` database. It cannot read `mart` or `ops`, write anything, or connect to the Airflow database. | The dashboard, BI tools, reviewers |
+| `analytics` | `analytics` | Owns the `analytics` database and its `mart`, `ops` and `bi` schemas: creates the tables and views, and writes on every publish. | The `publish_postgres` task, and `make psql` |
+| `airflow` | `airflow` | Superuser of the instance; owns the Airflow metadata database. | Airflow |
+
+The passwords can be changed in `.env` before the first start (see [configuration](docs/configuration.en.md)).
 
 ### Other windows and commands
 
 ```bash
-make quick                                  # first week of 2023 only (~1.5 min)
+make quick                                  # first week of 2023 only (~2 min once the images are built)
 make run START=2023-02-01 END=2023-03-01    # any window, END exclusive, 366 days max
 make run FORCE=true                         # re-download bronze days already present
 make run QUALITY=warn                       # log quality gate breaches without failing
@@ -100,8 +133,6 @@ docker compose exec airflow-webserver python -m taxi_pipeline.trigger --start 20
 ```
 
 You can also trigger the `chicago_taxi_pipeline` DAG from the Airflow UI (*Trigger DAG w/ config*). Its parameters are `start_date`, `end_date` (exclusive), `force_download` and `enforce_quality_gate`.
-
-> **Stack created before the `bi_reader` role existed.** PostgreSQL only runs its init scripts on an empty volume. If the dashboard cannot connect, run `make clean` and then `make run`.
 
 ## Data: period and download
 
@@ -190,11 +221,11 @@ lake/
 
 | Schema | Contents | Who reads it |
 |---|---|---|
-| `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (primary keys, foreign key to `dim_zone`, CHECK constraints) | the owner, `analytics` |
+| `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (primary keys, a unique key on `agg_zone_daily` so that its `Unknown` row can have no zone, a foreign key to `dim_zone`, a CHECK on the hour) | the owner, `analytics` |
 | `ops` | `quality_reports` (silver, gate and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
 | `bi` | 9 documented views: `daily_kpis`, `zone_daily`, `top_pickup_zones`, `hourly`, `hourly_profile`, `payment_daily`, `silver_quality_runs`, `pipeline_runs`, `data_coverage` | `bi_reader` (read-only, this schema only) |
 
-Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` shows the definitions. The metrics are detailed in [docs/metrics.md](docs/metrics.md).
+Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` shows the definitions. The metrics are detailed in [docs/metrics.en.md](docs/metrics.en.md).
 
 ## What each layer does
 
@@ -202,7 +233,7 @@ The short version. The details (manifest steps, typing rules, every reject reaso
 
 - **Bronze**: raw CSV per day, exactly as the API returns it, checked against `count(*)`. The manifest, written last, is the commit point.
 - **Silver**: strict typing, rejects with their reasons, deduplication on `trip_id`, and 7 quality flags that never drop a row. Each day reconciles: bronze = clean + rejected.
-- **Quality gate**: 9 rates compared with limits set at least twice above their Q1 values. A breach stops the run before gold.
+- **Quality gate**: 9 rates compared with limits set well above their Q1 values. A breach stops the run before gold.
 - **Gold**: 4 daily marts and `dim_zone`, each checked against silver to the cent.
 - **Exposure**: a single PostgreSQL transaction under an advisory lock, so any error rolls everything back.
 
@@ -232,14 +263,14 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **MinIO + Parquet** partitioned by `trip_date` | S3-compatible, and Parquet is read everywhere (Spark, pyarrow, DuckDB). Day partitions match the unit of recovery. | The lake has no ACID transactions. I replace them with manifests, delete-and-rewrite of the window's partitions, and reconciliation. Delta or Iceberg would be the next step. |
 | **Bronze as raw CSV**, exactly as returned | True raw data that can be replayed and checked by SHA-256. Nothing is converted before silver. | Larger than Parquet: 644 MB of CSV against 112 MB in silver. Acceptable at this scale. |
 | **One day = one unit** of download, recovery and replacement | Fine-grained recovery, simple parallelism, idempotent re-runs. | Many small tasks on long windows (a run is capped at 366 days). |
-| **Flags rather than rejects** for plausible but doubtful values | A paid trip is never lost, and every exclusion is visible and counted. | Each KPI has to state which trips it uses. That is done in [docs/metrics.md](docs/metrics.md) and in the SQL comments. |
+| **Flags rather than rejects** for plausible but doubtful values | A paid trip is never lost, and every exclusion is visible and counted. | Each KPI has to state which trips it uses. That is done in [docs/metrics.en.md](docs/metrics.en.md) and in the SQL comments. |
 | **PostgreSQL + documented `bi` views** as the exposure layer | A standard SQL interface for BI, read-only access, and definitions that sit next to the data. | No REST API. The views are recreated on each publish, and the grants reapplied. |
 | **Aggregates in Postgres, trips in the lake** | The assignment asks for ready-to-use aggregates, and the four marts answer the BI questions directly. Silver already holds one clean, typed row per trip in Parquet, readable with Spark, pyarrow or DuckDB. | BI cannot slice freely in SQL by dropoff zone, company or origin and destination. A trip-level fact table (1.45 M rows per quarter) or an origin-destination mart would be the next step. |
-| **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; about 2 s. | The marts must fit in memory. They do: they grow with the number of days, not of trips. |
+| **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; a few seconds (about 6 s for Q1). | The marts must fit in memory. They do: they grow with the number of days, not of trips. |
 | **Postgres tables described in Python** | One source for the DDL, the INSERTs and drift detection. A test checks that they match the Parquet columns. | No migration tool: drift is detected and blocks the publish, but has to be migrated by hand. |
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
 | **Code installed in the images** (the `taxi_pipeline` package, the DAGs, the dashboard) | Self-contained images that run without the repository next to them. | Every code change needs a rebuild; `make up` and `make run` trigger it, and the cache keeps it to a few seconds. |
-| **Pinned versions**: images by digest, packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree | Reproducible builds and a clean `pip check`. | Upgrades are manual: change the pin, rebuild, rerun the tests. |
+| **Pinned versions**: images by digest, Python packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree; Java comes from the Debian release of the pinned Airflow image | Reproducible builds and a clean `pip check`. | Upgrades are manual: change the pin, rebuild, rerun the tests. |
 | **GitHub Actions CI** using the local commands | CI runs `make lint`, `make test` and `make quick`, exactly what a reviewer runs. | The images are rebuilt on every run, and the end-to-end job depends on the SODA API being up. |
 
 ## What the data shows
@@ -249,13 +280,13 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 - **About 11% of trips report 0 miles.** They count towards trips and revenue, but not towards average distance.
 - **Cash tips are almost never recorded**: the tip-to-fare ratio is 0.001 for cash against 0.225 for cards, so read it by payment type.
 - **6% of trips have no pickup zone** (87,594), yet they carry 9% of revenue. They stay counted in an `Unknown` row instead of being dropped.
-- **Local time without a time zone.** On 2023-03-12 (the switch to daylight saving time) there is no 2 a.m., so `agg_hourly` has 23 rows for that day.
+- **Local time without a time zone.** On 2023-03-12 (the switch to daylight saving time) there is no 2 a.m., so `agg_hourly` has 23 rows for that day. On the day the clocks go back (in November), 1 a.m. holds two real hours, and a trip that crosses it can show an end before its start.
 - **Zero rejects in Q1 2023.** The source is well formed for this period; the quality issues show up in the flags, not in the rejects.
 - **Demand peaks between 4 and 6 p.m.** on weekdays. The weekend curve is flatter and later.
 
 ## Tests and code quality
 
-- `make test` runs **213 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
+- `make test` runs **219 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
   - unit: settings, the SODA client (retry matrix), bronze with an in-memory store, the quality gate, the trigger;
   - Spark: every reject reason, every flag, the duplicate tie-break, the midnight boundary, reconciliation, the marts, and the gold job on a real file system;
   - PostgreSQL: publishing, rollback, schema drift, documented views, `bi_reader` grants, the dashboard queries;
@@ -279,8 +310,7 @@ Every variable has a default: [`.env.example`](.env.example) lists them all, and
 6. **Incremental scheduling**: a daily run on D-1 with catch-up, instead of manually triggered windows.
 7. **Schema migrations** (Alembic or sqitch) instead of drift detection only.
 8. **Observability**: StatsD metrics to Prometheus, alerts on failure, and data freshness tracked from `bi.data_coverage`.
-9. **More business data**: dropoff zones, origin-destination matrices, companies, and weather joined in to explain demand.
-10. **Test on macOS and arm64** (Docker Desktop). Everything was validated on Linux x86_64. The images are meant to be architecture-independent, but that is not verified.
+9. **Interactive dashboards**: a gold layer built for exploration, with a trip-level fact table and its dimensions (pickup and dropoff zones, company, payment type, date, hour) plus an origin-destination mart. On top of today's date filter, the dashboard could then offer filters on zones, company and payment type, drill-down from a day to its zones and hours, and charts that filter each other. Weather joined in would help explain demand.
 
 ## Repository layout
 
@@ -299,6 +329,6 @@ Every variable has a default: [`.env.example`](.env.example) lists them all, and
 ├── dashboard/                      Streamlit app and its SQL queries
 ├── docker/                         Airflow and dashboard images, Postgres init
 ├── docs/                           layer details, configuration, metrics and data pitfalls
-├── tests/                          213 tests (unit, Spark, Postgres, DAG)
+├── tests/                          219 tests (unit, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```

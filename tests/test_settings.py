@@ -177,6 +177,27 @@ def test_unknown_quality_flag_limits_are_rejected():
         QualitySettings(max_flag_rates={"invalid_colour": 0.1})
 
 
+class RecordingEnv(dict):
+    def __init__(self):
+        super().__init__()
+        self.names = set()
+
+    def get(self, name, default=None):
+        self.names.add(name)
+        return super().get(name, default)
+
+
+def test_compose_passes_every_setting_to_the_airflow_containers():
+    compose_file = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    env = yaml.safe_load(compose_file.read_text())["x-airflow-common"]["environment"]
+    recorder = RecordingEnv()
+
+    Settings.from_env(recorder)
+
+    assert recorder.names
+    assert recorder.names - set(env) == set()
+
+
 def test_compose_passes_every_quality_limit_with_the_same_default():
     compose_file = Path(__file__).resolve().parents[1] / "docker-compose.yml"
     compose = yaml.safe_load(compose_file.read_text())
