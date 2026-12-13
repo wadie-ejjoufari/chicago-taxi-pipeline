@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ruff check and format
+        run: make lint
+      - name: Compose file is valid
+        run: docker compose config --quiet
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the Airflow image
+        run: docker compose build airflow-scheduler
+      - name: Run the test suite
+        run: make test
+
+  end-to-end:
+    needs: [lint, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the pipeline on the first week of 2023
+        run: make quick
+      - name: Check what was published
+        run: |
+          docker compose exec -T postgres psql -U bi_reader -d analytics -v ON_ERROR_STOP=1 -c \
+            "SELECT days, trips, revenue_usd FROM bi.data_coverage"
+          test "$(docker compose exec -T postgres psql -U bi_reader -d analytics -Atc \
+            'SELECT days FROM bi.data_coverage')" = 7
+      - name: Dashboard answers
+        run: curl -fsS http://localhost:8501/_stcore/health
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --tail=200
