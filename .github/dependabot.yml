@@ -1,0 +1,40 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /docker/airflow
+      - /docker/dashboard
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: apache/airflow
+        update-types: ["version-update:semver-major"]
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      compose-images:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directories:
+      - /docker/airflow
+      - /docker/dashboard
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
