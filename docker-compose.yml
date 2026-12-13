@@ -99,21 +99,6 @@ services:
       retries: 20
       start_period: 10s
 
-  minio-init:
-    <<: *hardening
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
-    restart: "no"
-    depends_on:
-      minio:
-        condition: service_healthy
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      LAKE_BUCKET: ${LAKE_BUCKET:-lake}
-    entrypoint: ["/bin/sh", "/scripts/create-bucket.sh"]
-    volumes:
-      - ./docker/minio/create-bucket.sh:/scripts/create-bucket.sh:ro
-
   airflow-init:
     <<: *airflow-common
     restart: "no"
@@ -137,8 +122,8 @@ services:
     depends_on: &airflow-depends-on
       airflow-init:
         condition: service_completed_successfully
-      minio-init:
-        condition: service_completed_successfully
+      minio:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 10s

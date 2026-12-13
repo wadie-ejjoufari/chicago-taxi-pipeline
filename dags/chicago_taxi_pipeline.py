@@ -84,11 +84,13 @@ def chicago_taxi_pipeline():
         from taxi_pipeline.storage import S3Store
 
         settings = Settings.from_env()
+        store = S3Store(settings.s3)
+        store.ensure_bucket()
         try:
             result = ingest_day(
                 date.fromisoformat(day),
                 SodaClient.from_settings(settings.soda),
-                S3Store(settings.s3),
+                store,
                 force=bool(params.get("force_download", False)),
             )
         except SodaSchemaError as exc:

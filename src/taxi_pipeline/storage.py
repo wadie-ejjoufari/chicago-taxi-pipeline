@@ -34,6 +34,13 @@ class S3Store:
             config=Config(s3={"addressing_style": "path"}, retries={"mode": "standard"}),
         )
 
+    def ensure_bucket(self) -> None:
+        try:
+            self._client.create_bucket(Bucket=self.bucket)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") != "BucketAlreadyOwnedByYou":
+                raise
+
     def put_bytes(
         self, key: str, data: bytes, content_type: str = "application/octet-stream"
     ) -> None:

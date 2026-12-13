@@ -183,7 +183,7 @@ lake/
 ├── gold/agg_daily/trip_date=…/          gold/agg_zone_daily/trip_date=…/
 ├── gold/agg_hourly/trip_date=…/         gold/agg_payment_daily/trip_date=…/
 ├── gold/dim_zone/part-….parquet
-└── ops/quality/{silver,gold}/run_id=…/report.json
+└── ops/quality/{silver,gate,gold}/run_id=…/report.json
 ```
 
 ### Exposure in PostgreSQL
@@ -191,88 +191,20 @@ lake/
 | Schema | Contents | Who reads it |
 |---|---|---|
 | `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (primary keys, foreign key to `dim_zone`, CHECK constraints) | the owner, `analytics` |
-| `ops` | `quality_reports` (silver and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
+| `ops` | `quality_reports` (silver, gate and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
 | `bi` | 9 documented views: `daily_kpis`, `zone_daily`, `top_pickup_zones`, `hourly`, `hourly_profile`, `payment_daily`, `silver_quality_runs`, `pipeline_runs`, `data_coverage` | `bi_reader` (read-only, this schema only) |
 
 Every view and column has a `COMMENT ON`, so `\d+ bi.daily_kpis` in `make psql` shows the definitions. The metrics are detailed in [docs/metrics.md](docs/metrics.md).
 
 ## What each layer does
 
-### Bronze: raw, partitioned, untouched
+The short version. The details (manifest steps, typing rules, every reject reason and flag, gate checks and limits, publish steps) are in [docs/layers.en.md](docs/layers.en.md).
 
-For each day, the task:
-
-1. queries `count(*)`;
-2. downloads the CSV pages exactly as the API returns them into an `attempt=<id>` prefix, checking each page's header;
-3. compares the total with `count(*)`;
-4. writes `_manifest.json` last, with the keys, row counts, bytes and SHA-256 of every page, plus the source query;
-5. only then deletes earlier attempts.
-
-A day that is already present is skipped unless `force_download` is set. Even then, valid data is never deleted before its replacement is complete.
-
-### Silver: typed, deduplicated, checked
-
-Spark reads only the files listed in the manifests, with an explicit schema and `FAILFAST`.
-
-- **Strict typing**: timestamps as `TIMESTAMP_NTZ` (Chicago local time); integers and amounts are validated with a regex before casting. `"7.6"` does not become `7` and `"47.004"` is not rounded: such values are rejected. Amounts are `decimal(10,2)`.
-- **Rejects** go to their own table, with the list of reasons and the raw row:
-  - missing id or start time;
-  - unparseable value;
-  - start outside the partition's day;
-  - negative amount;
-  - duplicate `trip_id`. Ties are broken deterministically: the earliest attempt, then the file, then the row hash.
-- **Quality flags** stay on the clean rows; they never drop them:
-  - duration from 1 s to 6 h;
-  - distance above 0 and up to 100 miles;
-  - end after start;
-  - speed at most 80 mph;
-  - amount of USD 1,000 or more;
-  - total consistent with its components;
-  - known pickup zone.
-- **Reconciliation**: for each day, bronze = clean + rejected. Otherwise the task fails, after writing its report.
-
-### Quality gate
-
-The `check_quality` task reads the silver report, without Spark, and compares each rate with a limit. If a limit is exceeded, the run fails before gold, so nothing is published. The gate report (`ops/quality/gate/…`) lists each check with its value, its limit and its result. It is published to `ops.quality_reports`, and its status shows in `bi.pipeline_runs` and on the dashboard.
-
-| Check | What it measures | Q1 2023 | Default limit |
-|---|---|---|---|
-| `reject_rate` | rejected rows / bronze rows, over the window | 0% | 1% |
-| `worst_day_reject_rate` | the same rate, on the worst day | 0% | 5% |
-| `invalid_duration` | clean trips with a missing or zero duration, or over 6 h | 2.07% | 5% |
-| `invalid_distance` | distance missing, zero or over 100 miles | 10.67% | 20% |
-| `invalid_end` | end missing or before the start | 0.003% | 1% |
-| `implausible_speed` | over 80 mph | 0.08% | 1% |
-| `amount_outlier` | fare or total of USD 1,000 or more | 0.002% | 0.1% |
-| `inconsistent_amount` | total different from the sum of its components | 27.06% | 40% |
-| `unknown_pickup` | unknown pickup zone | 6.06% | 15% |
-
-Each limit is at least twice the Q1 value, so the gate catches a source that degrades, not normal noise. Each one can be set with an environment variable (see [Configuration](#configuration)). To explore another period without being blocked, `make run QUALITY=warn` (or the `enforce_quality_gate=false` param) logs the breaches, marks the gate `warned` and lets the run continue.
-
-### Gold: business marts
-
-| Table | Grain | Contents |
-|---|---|---|
-| `agg_daily` | day | trips, revenue (sum of `trip_total`), revenue without outliers, components, revenue per trip, average duration and distance, exclusion counts |
-| `agg_zone_daily` | day × pickup zone | same metrics, rank among known zones, share of the day, an `Unknown` row |
-| `agg_hourly` | day × hour | same metrics |
-| `agg_payment_daily` | day × payment type | same metrics |
-| `dim_zone` | zone | the 77 official community areas, from the City's dataset |
-
-All tables share one definition of the metrics. Duration and distance averages only use trips that are valid for that measure. Before publishing, each table is checked against silver day by day: same trips, same revenue to the cent, no duplicate keys.
-
-### Exposure
-
-The publish step reads the window's gold data with `pyarrow`, without Spark. It then writes to PostgreSQL in **a single transaction**, under an advisory lock:
-
-1. idempotent DDL;
-2. column drift detection;
-3. `dim_zone` upsert;
-4. for each mart, `DELETE` then `INSERT` of the window's days only, followed by a check of the stored rows, trips and revenue;
-5. the `bi` views and grants are recreated;
-6. the quality reports and the run are recorded.
-
-Any error rolls the whole thing back.
+- **Bronze**: raw CSV per day, exactly as the API returns it, checked against `count(*)`. The manifest, written last, is the commit point.
+- **Silver**: strict typing, rejects with their reasons, deduplication on `trip_id`, and 7 quality flags that never drop a row. Each day reconciles: bronze = clean + rejected.
+- **Quality gate**: 9 rates compared with limits set at least twice above their Q1 values. A breach stops the run before gold.
+- **Gold**: 4 daily marts and `dim_zone`, each checked against silver to the cent.
+- **Exposure**: a single PostgreSQL transaction under an advisory lock, so any error rolls everything back.
 
 ## Reliability: re-runs, recovery, reconciliation
 
@@ -302,6 +234,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **One day = one unit** of download, recovery and replacement | Fine-grained recovery, simple parallelism, idempotent re-runs. | Many small tasks on long windows (a run is capped at 366 days). |
 | **Flags rather than rejects** for plausible but doubtful values | A paid trip is never lost, and every exclusion is visible and counted. | Each KPI has to state which trips it uses. That is done in [docs/metrics.md](docs/metrics.md) and in the SQL comments. |
 | **PostgreSQL + documented `bi` views** as the exposure layer | A standard SQL interface for BI, read-only access, and definitions that sit next to the data. | No REST API. The views are recreated on each publish, and the grants reapplied. |
+| **Aggregates in Postgres, trips in the lake** | The assignment asks for ready-to-use aggregates, and the four marts answer the BI questions directly. Silver already holds one clean, typed row per trip in Parquet, readable with Spark, pyarrow or DuckDB. | BI cannot slice freely in SQL by dropoff zone, company or origin and destination. A trip-level fact table (1.45 M rows per quarter) or an origin-destination mart would be the next step. |
 | **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; about 2 s. | The marts must fit in memory. They do: they grow with the number of days, not of trips. |
 | **Postgres tables described in Python** | One source for the DDL, the INSERTs and drift detection. A test checks that they match the Parquet columns. | No migration tool: drift is detected and blocks the publish, but has to be migrated by hand. |
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
@@ -322,7 +255,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 
 ## Tests and code quality
 
-- `make test` runs **210 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
+- `make test` runs **213 tests** in an isolated Compose project (`chicago-taxi-test`). It starts its own PostgreSQL on a random port and removes itself at the end, without touching the main stack. The tests cover:
   - unit: settings, the SODA client (retry matrix), bronze with an in-memory store, the quality gate, the trigger;
   - Spark: every reject reason, every flag, the duplicate tie-break, the midnight boundary, reconciliation, the marts, and the gold job on a real file system;
   - PostgreSQL: publishing, rollback, schema drift, documented views, `bi_reader` grants, the dashboard queries;
@@ -334,23 +267,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 
 ## Configuration
 
-Every variable has a default, and [`.env.example`](.env.example) lists them all.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `SODA_APP_TOKEN` | empty | Optional SODA app token (higher rate limit) |
-| `SODA_PAGE_SIZE` | 50000 | Rows per page (50,000 max) |
-| `SODA_TIMEOUT_SECONDS`, `SODA_COUNT_TIMEOUT_SECONDS`, `SODA_MAX_ATTEMPTS` | 120, 60, 5 | Timeouts and number of attempts |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | airflow | Airflow metadata database |
-| `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` | admin, admin | Airflow account |
-| `AIRFLOW_FERNET_KEY`, `AIRFLOW_WEBSERVER_SECRET_KEY` | development values | Encryption of Airflow connections and sessions |
-| `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `LAKE_BUCKET` | minioadmin, minioadmin, lake | Data lake |
-| `ANALYTICS_DB_*`, `BI_DB_USER`, `BI_DB_PASSWORD` | analytics, bi_reader | Exposure database and read-only role |
-| `QUALITY_MAX_REJECT_RATE`, `QUALITY_MAX_DAY_REJECT_RATE` | 0.01, 0.05 | Maximum share of rejects, over the window and on the worst day |
-| `QUALITY_MAX_<CHECK>_RATE` | see [the quality gate](#quality-gate) | Maximum share of clean trips hit by each flag, for example `QUALITY_MAX_UNKNOWN_PICKUP_RATE` |
-| `*_HOST_PORT` | 8080, 9000, 9001, 5433, 8501 | Ports published on 127.0.0.1 |
-
-The default secrets are for local use only.
+Every variable has a default: [`.env.example`](.env.example) lists them all, and [docs/configuration.en.md](docs/configuration.en.md) describes each one. The default secrets are for local use only.
 
 ## What I would do with more time
 
@@ -380,8 +297,8 @@ The default secrets are for local use only.
 │   ├── settings.py, spark.py       validated configuration, Spark session
 │   └── trigger.py                  the trigger behind make run
 ├── dashboard/                      Streamlit app and its SQL queries
-├── docker/                         Airflow and dashboard images, Postgres and MinIO init
-├── docs/metrics.md                 metric definitions and data pitfalls
-├── tests/                          210 tests (unit, Spark, Postgres, DAG)
+├── docker/                         Airflow and dashboard images, Postgres init
+├── docs/                           layer details, configuration, metrics and data pitfalls
+├── tests/                          213 tests (unit, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```
