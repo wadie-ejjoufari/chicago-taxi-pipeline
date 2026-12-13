@@ -20,7 +20,7 @@ Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajet
 ## Pour le relecteur
 
 1. **Lancer** : `make run` traite Q1 2023 en environ 12 minutes la première fois (build, téléchargement, traitement). `make quick` traite une seule semaine, en environ 4 minutes depuis zéro.
-2. **Regarder** : le [tableau de bord](http://localhost:8501), le DAG dans [Airflow](http://localhost:8080) (`admin` / `admin`), les couches du lac dans la [console MinIO](http://localhost:9001) (`minioadmin` / `minioadmin`).
+2. **Regarder** : le [tableau de bord](http://localhost:8501), le DAG dans [Airflow](http://localhost:8080) (`admin` / `admin`), les couches du lac dans la [console MinIO](http://localhost:9001) (`minioadmin` / `minioadmin`), et les vues `bi` depuis DBeaver ([paramètres de connexion](#se-connecter-à-postgresql)).
 3. **Lire** : [les choix techniques et leurs arbitrages](#choix-techniques-et-arbitrages), [ce qui a été testé en cas de panne](#fiabilité--re-run-reprise-réconciliation), et [la définition de chaque KPI](docs/metrics.md).
 
 ## Sommaire
@@ -74,7 +74,40 @@ Ensuite :
 | Tableau de bord | http://localhost:8501 | aucun |
 | Airflow | http://localhost:8080 | `admin` / `admin` |
 | Console MinIO (le datalake) | http://localhost:9001 | `minioadmin` / `minioadmin` |
-| PostgreSQL, base `analytics` | `localhost:5433`, ou `make psql` | `bi_reader` / `bi_reader` (lecture seule) |
+| PostgreSQL, base `analytics` | `localhost:5433`, depuis un client SQL comme DBeaver | `bi_reader` / `bi_reader` (lecture seule) |
+
+### Se connecter à PostgreSQL
+
+Dans DBeaver (*Nouvelle connexion* → *PostgreSQL*), ou tout client SQL comme pgAdmin, DataGrip ou un outil BI :
+
+| Paramètre | Valeur |
+|---|---|
+| Hôte | `localhost` |
+| Port | `5433` |
+| Base | `analytics` |
+| Utilisateur / mot de passe | `bi_reader` / `bi_reader` |
+
+Depuis un terminal, `docker compose exec postgres psql -U bi_reader -d analytics` ouvre la même session avec le client `psql` du conteneur. Avec `psql` installé en local : `psql "postgresql://bi_reader:bi_reader@localhost:5433/analytics"`.
+
+Pour commencer :
+
+```sql
+SELECT * FROM bi.data_coverage;                        -- jours, trajets et revenu publiés
+SELECT * FROM bi.daily_kpis ORDER BY trip_date;        -- une ligne par jour
+SELECT * FROM bi.top_pickup_zones LIMIT 10;
+```
+
+Chaque vue et chaque colonne porte une description, que DBeaver affiche dans son onglet *Propriétés* et `psql` avec `\d+ bi.daily_kpis`.
+
+L'instance a trois rôles, créés au premier démarrage d'un volume vide :
+
+| Rôle | Mot de passe par défaut | Ce qu'il peut faire | Qui l'utilise |
+|---|---|---|---|
+| `bi_reader` | `bi_reader` | Lire les 9 vues du schéma `bi` de la base `analytics`. Il ne peut ni lire `mart` ou `ops`, ni écrire, ni se connecter à la base Airflow. | Le tableau de bord, les outils BI, les relecteurs |
+| `analytics` | `analytics` | Possède la base `analytics` et ses schémas `mart`, `ops` et `bi` : crée les tables et les vues, et écrit à chaque publication. | La tâche `publish_postgres`, et `make psql` |
+| `airflow` | `airflow` | Superutilisateur de l'instance ; possède la base de métadonnées Airflow. | Airflow |
+
+Les mots de passe se changent dans `.env` avant le premier démarrage (voir [configuration](docs/configuration.md)).
 
 ### Autres fenêtres et commandes
 

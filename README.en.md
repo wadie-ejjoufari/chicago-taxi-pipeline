@@ -20,7 +20,7 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
 ## For reviewers
 
 1. **Run**: `make run` processes Q1 2023 in about 12 minutes the first time (build, download, processing). `make quick` processes a single week, in about 4 minutes from scratch.
-2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`).
+2. **Look**: the [dashboard](http://localhost:8501), the DAG in [Airflow](http://localhost:8080) (`admin` / `admin`), the lake layers in the [MinIO console](http://localhost:9001) (`minioadmin` / `minioadmin`), and the `bi` views from DBeaver ([connection settings](#connecting-to-postgresql)).
 3. **Read**: [the technical choices and their trade-offs](#technical-choices-and-trade-offs), [what was tested under failure](#reliability-re-runs-recovery-reconciliation), and [the definition of every KPI](docs/metrics.md).
 
 ## Contents
@@ -74,7 +74,40 @@ Then:
 | Dashboard | http://localhost:8501 | none |
 | Airflow | http://localhost:8080 | `admin` / `admin` |
 | MinIO console (the data lake) | http://localhost:9001 | `minioadmin` / `minioadmin` |
-| PostgreSQL, `analytics` database | `localhost:5433`, or `make psql` | `bi_reader` / `bi_reader` (read-only) |
+| PostgreSQL, `analytics` database | `localhost:5433`, from a SQL client such as DBeaver | `bi_reader` / `bi_reader` (read-only) |
+
+### Connecting to PostgreSQL
+
+In DBeaver (*New connection* → *PostgreSQL*), or any SQL client such as pgAdmin, DataGrip or a BI tool:
+
+| Setting | Value |
+|---|---|
+| Host | `localhost` |
+| Port | `5433` |
+| Database | `analytics` |
+| User / password | `bi_reader` / `bi_reader` |
+
+From a terminal, `docker compose exec postgres psql -U bi_reader -d analytics` opens the same session with the `psql` client inside the container. With `psql` installed locally: `psql "postgresql://bi_reader:bi_reader@localhost:5433/analytics"`.
+
+To start with:
+
+```sql
+SELECT * FROM bi.data_coverage;                        -- days, trips and revenue published
+SELECT * FROM bi.daily_kpis ORDER BY trip_date;        -- one row per day
+SELECT * FROM bi.top_pickup_zones LIMIT 10;
+```
+
+Every view and column carries a description, which DBeaver shows in its *Properties* tab and `psql` shows with `\d+ bi.daily_kpis`.
+
+The instance has three roles, created on the first start of an empty volume:
+
+| Role | Default password | What it can do | Who uses it |
+|---|---|---|---|
+| `bi_reader` | `bi_reader` | Read the 9 views of the `bi` schema in the `analytics` database. It cannot read `mart` or `ops`, write anything, or connect to the Airflow database. | The dashboard, BI tools, reviewers |
+| `analytics` | `analytics` | Owns the `analytics` database and its `mart`, `ops` and `bi` schemas: creates the tables and views, and writes on every publish. | The `publish_postgres` task, and `make psql` |
+| `airflow` | `airflow` | Superuser of the instance; owns the Airflow metadata database. | Airflow |
+
+The passwords can be changed in `.env` before the first start (see [configuration](docs/configuration.en.md)).
 
 ### Other windows and commands
 
