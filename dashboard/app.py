@@ -185,13 +185,19 @@ def quality_section(colors: dict) -> None:
         return
     ok = report["status"] == "ok"
     label = "✅ Reconciled" if ok else "⚠️ Not reconciled"
+    runs = fetch("pipeline_runs")
+    run = next((r for r in runs if r["run_id"] == report["run_id"]), None)
+    if run is not None:
+        last_day = run["window_end"] - timedelta(days=1)
+        st.caption(
+            f"Latest run `{report['run_id']}`, covering {run['window_start']:%b %d, %Y} "
+            f"to {last_day:%b %d, %Y}. These figures describe that run, "
+            "not the dates picked above."
+        )
     left, right = st.columns([1, 2])
     with left:
-        st.markdown(
-            f"**{label}**: bronze = clean + rejected on every day of run `{report['run_id']}`."
-        )
-        runs = fetch("pipeline_runs")
-        gate = runs[0].get("quality_gate_status") if runs else None
+        st.markdown(f"**{label}**: bronze = clean + rejected on every day of the run.")
+        gate = run.get("quality_gate_status") if run else None
         st.markdown(GATE_LABELS.get(gate, "Quality gate: not recorded for this run."))
         st.metric("Rows downloaded", number(report["bronze_rows"]))
         st.metric("Rejected", number(report["rejected_rows"]))
