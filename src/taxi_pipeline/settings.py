@@ -79,12 +79,53 @@ class AnalyticsDbSettings:
             raise SettingsError(f"ANALYTICS_DB_PORT must be between 1 and 65535, got {self.port}")
 
 
+DEFAULT_MAX_REJECT_RATE = 0.01
+DEFAULT_MAX_DAY_REJECT_RATE = 0.05
+DEFAULT_FLAG_LIMITS = {
+    "invalid_duration": 0.05,
+    "invalid_distance": 0.20,
+    "invalid_end": 0.05,
+    "implausible_speed": 0.05,
+    "amount_outlier": 0.001,
+    "inconsistent_amount": 0.40,
+    "unknown_pickup": 0.15,
+}
+
+
+@dataclass(frozen=True)
+class QualitySettings:
+    max_reject_rate: float = DEFAULT_MAX_REJECT_RATE
+    max_day_reject_rate: float = DEFAULT_MAX_DAY_REJECT_RATE
+    max_flag_rates: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_FLAG_LIMITS))
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "max_flag_rates", {**DEFAULT_FLAG_LIMITS, **self.max_flag_rates}
+        )
+        limits = {
+            "QUALITY_MAX_REJECT_RATE": self.max_reject_rate,
+            "QUALITY_MAX_DAY_REJECT_RATE": self.max_day_reject_rate,
+            **{quality_env_name(name): value for name, value in self.max_flag_rates.items()},
+        }
+        for name, value in limits.items():
+            if not 0 <= value <= 1:
+                raise SettingsError(f"{name} must be between 0 and 1, got {value}")
+        unknown = set(self.max_flag_rates) - set(DEFAULT_FLAG_LIMITS)
+        if unknown:
+            raise SettingsError(f"unknown quality flag limits: {sorted(unknown)}")
+
+
+def quality_env_name(check: str) -> str:
+    return f"QUALITY_MAX_{check.upper()}_RATE"
+
+
 @dataclass(frozen=True)
 class Settings:
     s3: S3Settings
     spark: SparkSettings
     soda: SodaSettings
     analytics_db: AnalyticsDbSettings
+    quality: QualitySettings = field(default_factory=QualitySettings)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -129,5 +170,17 @@ class Settings:
                 user=get("ANALYTICS_DB_USER", "analytics"),
                 password=get("ANALYTICS_DB_PASSWORD", "analytics"),
                 reader_user=get("BI_DB_USER", "bi_reader"),
+            ),
+            quality=QualitySettings(
+                max_reject_rate=get_number(
+                    "QUALITY_MAX_REJECT_RATE", str(DEFAULT_MAX_REJECT_RATE), float
+                ),
+                max_day_reject_rate=get_number(
+                    "QUALITY_MAX_DAY_REJECT_RATE", str(DEFAULT_MAX_DAY_REJECT_RATE), float
+                ),
+                max_flag_rates={
+                    name: get_number(quality_env_name(name), str(default), float)
+                    for name, default in DEFAULT_FLAG_LIMITS.items()
+                },
             ),
         )

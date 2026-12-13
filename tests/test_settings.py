@@ -2,7 +2,7 @@ import dataclasses
 
 import pytest
 
-from taxi_pipeline.settings import Settings, SettingsError
+from taxi_pipeline.settings import QualitySettings, Settings, SettingsError
 
 
 def test_defaults_match_compose_defaults():
@@ -135,3 +135,41 @@ def test_analytics_db_password_is_hidden():
     settings = Settings.from_env({"ANALYTICS_DB_PASSWORD": "pg-secret-789"})
 
     assert "pg-secret-789" not in repr(settings)
+
+
+def test_quality_defaults():
+    quality = Settings.from_env({}).quality
+
+    assert quality.max_reject_rate == 0.01
+    assert quality.max_day_reject_rate == 0.05
+    assert quality.max_flag_rates["invalid_distance"] == 0.20
+    assert quality.max_flag_rates["amount_outlier"] == 0.001
+
+
+def test_quality_limits_come_from_the_environment():
+    quality = Settings.from_env(
+        {"QUALITY_MAX_REJECT_RATE": "0.02", "QUALITY_MAX_UNKNOWN_PICKUP_RATE": "0.3"}
+    ).quality
+
+    assert quality.max_reject_rate == 0.02
+    assert quality.max_flag_rates["unknown_pickup"] == 0.3
+    assert quality.max_flag_rates["invalid_distance"] == 0.20
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("QUALITY_MAX_REJECT_RATE", "1.5"),
+        ("QUALITY_MAX_DAY_REJECT_RATE", "-0.1"),
+        ("QUALITY_MAX_INVALID_DISTANCE_RATE", "nan"),
+        ("QUALITY_MAX_UNKNOWN_PICKUP_RATE", "a lot"),
+    ],
+)
+def test_invalid_quality_limits_are_rejected(name, value):
+    with pytest.raises(SettingsError, match=name):
+        Settings.from_env({name: value})
+
+
+def test_unknown_quality_flag_limits_are_rejected():
+    with pytest.raises(SettingsError, match="unknown quality flag"):
+        QualitySettings(max_flag_rates={"invalid_colour": 0.1})
