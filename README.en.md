@@ -304,8 +304,8 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 | **Publish with pyarrow** rather than Spark JDBC | One transaction for every table, which Spark JDBC cannot do. No JVM; about 2 s. | The marts must fit in memory. They do: they grow with the number of days, not of trips. |
 | **Postgres tables described in Python** | One source for the DDL, the INSERTs and drift detection. A test checks that they match the Parquet columns. | No migration tool: drift is detected and blocks the publish, but has to be migrated by hand. |
 | **Streamlit** for the dashboard | Light, written in Python, and connected to the `bi` views like any BI tool. | Not an enterprise BI tool. Superset or Metabase would plug into the same views. |
-| **`src/` mounted into the containers** | Fast development loop, with no image rebuild. | For production, the package should be installed in the image (the `pyproject.toml` is ready). |
-| **Pinned versions** (images, packages, SHA-256-checked jars), Airflow constraints | Reproducible builds and a clean `pip check`. | Upgrades are manual. |
+| **Code installed in the images** (the `taxi_pipeline` package, the DAGs, the dashboard) | Self-contained images that run without the repository next to them. | Every code change needs a rebuild; `make up` and `make run` trigger it, and the cache keeps it to a few seconds. |
+| **Pinned versions**: images by digest, packages, SHA-256-checked jars, Airflow constraints, a locked dashboard dependency tree | Reproducible builds and a clean `pip check`. | Upgrades come through Dependabot, once a month. |
 | **GitHub Actions CI** using the local commands | CI runs `make lint`, `make test` and `make quick`, exactly what a reviewer runs. | The images are rebuilt on every run, and the end-to-end job depends on the SODA API being up. |
 
 ## What the data shows
@@ -355,7 +355,7 @@ The default secrets are for local use only.
 
 1. **Move to Airflow 3**, and to Spark 4 at the same time, before the 2.x line reaches end of maintenance. This means revalidating the trigger (API v2) and the recovery tests.
 2. **Faster and wider CI**: cache the images between runs, and run a nightly end-to-end job on a longer window.
-3. **Install the package in the image** instead of mounting `src/`, pin images by digest, lock the dependencies, and run the containers read-only.
+3. **Secrets and resources**: managed secrets (Docker secrets, Vault) instead of `.env` with defaults, and memory and CPU limits per service.
 4. **A finer quality gate**: check flags day by day too (only rejects are checked per day today), compare each day with a rolling average rather than a fixed limit, and alert on warnings.
 5. **Delta Lake or Iceberg** for silver and gold: atomic writes, history, `MERGE`.
 6. **Incremental scheduling**: a daily run on D-1 with catch-up, instead of manually triggered windows.
