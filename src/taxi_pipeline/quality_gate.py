@@ -74,15 +74,16 @@ def evaluate(silver: dict, limits: QualitySettings) -> list[dict]:
     return checks
 
 
-def run_gate(store: ObjectStore, run_id: str, limits: QualitySettings, enforce: bool = True) -> dict:
+def run_gate(
+    store: ObjectStore, run_id: str, limits: QualitySettings, enforce: bool = True
+) -> dict:
     silver_key = lake.report_key("silver", run_id)
     if not store.exists(silver_key):
         raise MissingSilverReportError(f"no silver report for run {run_id} at {silver_key}")
     checks = evaluate(json.loads(store.get_bytes(silver_key)), limits)
     failed = [check for check in checks if not check["passed"]]
-    if not failed:
-        status = "passed"
-    else:
+    status = "passed"
+    if failed:
         status = "failed" if enforce else "warned"
     report = {
         "layer": LAYER,

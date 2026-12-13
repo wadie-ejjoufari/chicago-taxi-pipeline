@@ -99,9 +99,7 @@ class QualitySettings:
     max_flag_rates: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_FLAG_LIMITS))
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "max_flag_rates", {**DEFAULT_FLAG_LIMITS, **self.max_flag_rates}
-        )
+        object.__setattr__(self, "max_flag_rates", {**DEFAULT_FLAG_LIMITS, **self.max_flag_rates})
         limits = {
             "QUALITY_MAX_REJECT_RATE": self.max_reject_rate,
             "QUALITY_MAX_DAY_REJECT_RATE": self.max_day_reject_rate,

@@ -1,8 +1,8 @@
 import json
 
 import pytest
-from fakes import InMemoryStore
 
+from fakes import InMemoryStore
 from taxi_pipeline import lake
 from taxi_pipeline.quality_gate import (
     FLAG_CHECKS,
