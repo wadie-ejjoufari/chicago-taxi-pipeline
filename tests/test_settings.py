@@ -1,8 +1,10 @@
 import dataclasses
+from pathlib import Path
 
 import pytest
+import yaml
 
-from taxi_pipeline.settings import QualitySettings, Settings, SettingsError
+from taxi_pipeline.settings import QualitySettings, Settings, SettingsError, quality_env_name
 
 
 def test_defaults_match_compose_defaults():
@@ -173,3 +175,22 @@ def test_invalid_quality_limits_are_rejected(name, value):
 def test_unknown_quality_flag_limits_are_rejected():
     with pytest.raises(SettingsError, match="unknown quality flag"):
         QualitySettings(max_flag_rates={"invalid_colour": 0.1})
+
+
+def test_compose_passes_every_quality_limit_with_the_same_default():
+    compose_file = Path(__file__).resolve().parents[1] / "docker-compose.yml"
+    compose = yaml.safe_load(compose_file.read_text())
+    env = compose["x-airflow-common"]["environment"]
+    quality = Settings.from_env({}).quality
+    expected = {
+        "QUALITY_MAX_REJECT_RATE": quality.max_reject_rate,
+        "QUALITY_MAX_DAY_REJECT_RATE": quality.max_day_reject_rate,
+        **{quality_env_name(name): value for name, value in quality.max_flag_rates.items()},
+    }
+
+    defaults = {
+        name: float(value.split(":-", 1)[1].rstrip("}"))
+        for name, value in env.items()
+        if name.startswith("QUALITY_")
+    }
+    assert defaults == expected
