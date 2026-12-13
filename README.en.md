@@ -132,27 +132,44 @@ The busiest day of the quarter (2023-03-16) has 22,702 trips and fits in one pag
 flowchart LR
     soda["SODA API<br/>Chicago Taxi Trips"]
 
-    subgraph lake["MinIO: lake bucket"]
+    subgraph lake["MinIO · lake bucket"]
+        direction LR
         bronze[("bronze<br/>raw CSV per day<br/>+ manifest")]
         silver[("silver<br/>typed, deduplicated Parquet<br/>+ rejects")]
+        gate{"quality<br/>gate"}
         gold[("gold<br/>daily marts<br/>+ dim_zone")]
+        reports[("ops/quality<br/>JSON reports")]
     end
 
-    gate{"quality<br/>gate"}
-    pg[("PostgreSQL<br/>mart · ops · bi")]
-    dash["Streamlit<br/>dashboard"]
-    sql["SQL / BI tool<br/>bi_reader role"]
+    subgraph pg["PostgreSQL 16 · analytics"]
+        direction TB
+        mart[("mart<br/>gold tables")]
+        opsdb[("ops<br/>reports, run history")]
+        bi[["bi<br/>documented views"]]
+    end
+
+    subgraph use["Consumers"]
+        direction TB
+        dash["Streamlit<br/>dashboard"]
+        sql["SQL / BI tool<br/>bi_reader role"]
+    end
 
     soda -- "ingest_bronze_day<br/>1 task per day" --> bronze
-    bronze -- "build_silver<br/>Spark" --> silver
+    bronze -- "build_silver" --> silver
     silver -- "check_quality" --> gate
-    gate -- "build_gold<br/>Spark" --> gold
-    gold -- "publish_postgres<br/>1 transaction" --> pg
-    pg --> dash
-    pg --> sql
+    gate -- "build_gold" --> gold
+    gold -- "publish_postgres<br/>1 transaction" --> mart
+    silver -.-> reports
+    gate -.-> reports
+    gold -.-> reports
+    reports -. "publish_postgres" .-> opsdb
+    mart --> bi
+    opsdb --> bi
+    bi --> dash
+    bi --> sql
 ```
 
-Each named arrow is a task of the Airflow DAG `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor); Spark runs inside the `build_silver` and `build_gold` tasks, in `local[*]`. Each layer's quality report goes to `ops/quality/` and then to the `ops` schema.
+Each named arrow is a task of the Airflow DAG `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor); Spark runs inside the `build_silver` and `build_gold` tasks, in `local[*]`. Dotted arrows carry the quality reports.
 
 ### Data lake layout
 

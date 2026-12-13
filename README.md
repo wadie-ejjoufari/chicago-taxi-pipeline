@@ -132,27 +132,44 @@ Le plus gros jour du trimestre (2023-03-16) compte 22 702 trajets et tient en un
 flowchart LR
     soda["API SODA<br/>Chicago Taxi Trips"]
 
-    subgraph lake["MinIO : bucket lake"]
+    subgraph lake["MinIO · bucket lake"]
+        direction LR
         bronze[("bronze<br/>CSV brut par jour<br/>+ manifeste")]
         silver[("silver<br/>Parquet typé, dédupliqué<br/>+ rejets")]
+        gate{"porte de<br/>qualité"}
         gold[("gold<br/>marts journaliers<br/>+ dim_zone")]
+        reports[("ops/quality<br/>rapports JSON")]
     end
 
-    gate{"porte de<br/>qualité"}
-    pg[("PostgreSQL<br/>mart · ops · bi")]
-    dash["Tableau de bord<br/>Streamlit"]
-    sql["SQL / outil BI<br/>rôle bi_reader"]
+    subgraph pg["PostgreSQL 16 · analytics"]
+        direction TB
+        mart[("mart<br/>tables gold")]
+        opsdb[("ops<br/>rapports, historique des runs")]
+        bi[["bi<br/>vues documentées"]]
+    end
+
+    subgraph use["Consommateurs"]
+        direction TB
+        dash["Tableau de bord<br/>Streamlit"]
+        sql["SQL / outil BI<br/>rôle bi_reader"]
+    end
 
     soda -- "ingest_bronze_day<br/>1 tâche par jour" --> bronze
-    bronze -- "build_silver<br/>Spark" --> silver
+    bronze -- "build_silver" --> silver
     silver -- "check_quality" --> gate
-    gate -- "build_gold<br/>Spark" --> gold
-    gold -- "publish_postgres<br/>1 transaction" --> pg
-    pg --> dash
-    pg --> sql
+    gate -- "build_gold" --> gold
+    gold -- "publish_postgres<br/>1 transaction" --> mart
+    silver -.-> reports
+    gate -.-> reports
+    gold -.-> reports
+    reports -. "publish_postgres" .-> opsdb
+    mart --> bi
+    opsdb --> bi
+    bi --> dash
+    bi --> sql
 ```
 
-Chaque flèche nommée est une tâche du DAG Airflow `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor) ; Spark tourne dans les tâches `build_silver` et `build_gold`, en `local[*]`. Les rapports de qualité de chaque couche vont dans `ops/quality/` puis dans le schéma `ops`.
+Chaque flèche nommée est une tâche du DAG Airflow `chicago_taxi_pipeline` (Airflow 2.11, LocalExecutor) ; Spark tourne dans les tâches `build_silver` et `build_gold`, en `local[*]`. Les flèches pointillées portent les rapports de qualité.
 
 ### Disposition du datalake
 
