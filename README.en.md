@@ -223,7 +223,7 @@ lake/
 
 | Schema | Contents | Who reads it |
 |---|---|---|
-| `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (primary keys, foreign key to `dim_zone`, CHECK constraints) | the owner, `analytics` |
+| `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (primary keys, a unique key on `agg_zone_daily` so that its `Unknown` row can have no zone, a foreign key to `dim_zone`, a CHECK on the hour) | the owner, `analytics` |
 | `ops` | `quality_reports` (silver, gate and gold reports as jsonb), `publish_runs` | the owner, `analytics` |
 | `bi` | 9 documented views: `daily_kpis`, `zone_daily`, `top_pickup_zones`, `hourly`, `hourly_profile`, `payment_daily`, `silver_quality_runs`, `pipeline_runs`, `data_coverage` | `bi_reader` (read-only, this schema only) |
 

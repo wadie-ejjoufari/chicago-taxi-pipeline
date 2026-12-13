@@ -24,11 +24,11 @@ Spark relit uniquement les fichiers listés dans les manifestes, avec un schéma
   - valeur illisible ;
   - début hors du jour de la partition ;
   - montant négatif ;
-  - doublon de `trip_id`. Le départage est déterministe : la tentative la plus ancienne, puis le fichier, puis le hash de la ligne.
+  - doublon de `trip_id` dans la fenêtre traitée. Le départage est déterministe : la tentative la plus ancienne, puis le fichier, puis le hash de la ligne.
 - **Indicateurs de qualité** conservés sur les lignes propres, sans les écarter :
   - durée de 1 s à 6 h ;
   - distance de plus de 0 à 100 miles ;
-  - fin après le début ;
+  - fin présente et pas avant le début ;
   - vitesse de 80 mph au plus ;
   - montant d'au moins 1 000 USD ;
   - total cohérent avec ses composantes ;
@@ -71,9 +71,9 @@ La publication relit le gold de la fenêtre avec `pyarrow`, sans Spark. Elle éc
 
 1. DDL idempotent ;
 2. détection de dérive de colonnes ;
-3. `dim_zone` en upsert ;
-4. pour chaque mart, `DELETE` puis `INSERT` des jours de la fenêtre seulement, puis vérification des lignes, trajets et revenus stockés ;
-5. recréation des vues `bi` et des droits ;
+3. recréation des vues `bi` et des droits ;
+4. `dim_zone` en upsert ;
+5. pour chaque mart, `DELETE` puis `INSERT` des jours de la fenêtre seulement, puis vérification des lignes, trajets et revenus stockés ;
 6. enregistrement des rapports de qualité et du run.
 
 La moindre erreur annule tout.

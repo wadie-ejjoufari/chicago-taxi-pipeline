@@ -223,7 +223,7 @@ lake/
 
 | Schéma | Contenu | Qui le lit |
 |---|---|---|
-| `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (clés primaires, clé étrangère vers `dim_zone`, contraintes CHECK) | le propriétaire `analytics` |
+| `mart` | `dim_zone`, `agg_daily`, `agg_zone_daily`, `agg_hourly`, `agg_payment_daily` (clés primaires, une clé unique sur `agg_zone_daily` pour que sa ligne `Unknown` puisse n'avoir aucune zone, une clé étrangère vers `dim_zone`, un CHECK sur l'heure) | le propriétaire `analytics` |
 | `ops` | `quality_reports` (rapports silver, porte et gold en jsonb), `publish_runs` | le propriétaire `analytics` |
 | `bi` | 9 vues documentées : `daily_kpis`, `zone_daily`, `top_pickup_zones`, `hourly`, `hourly_profile`, `payment_daily`, `silver_quality_runs`, `pipeline_runs`, `data_coverage` | `bi_reader` (lecture seule, uniquement ce schéma) |
 
