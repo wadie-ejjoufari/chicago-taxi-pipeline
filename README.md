@@ -2,6 +2,8 @@
 
 **Français** · [English](README.en.md)
 
+[![ci](https://github.com/wadie-ejjoufari/chicago-taxi-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/wadie-ejjoufari/chicago-taxi-pipeline/actions/workflows/ci.yml)
+
 Pipeline de données de bout en bout sur le jeu de données public [Chicago Taxi Trips](https://data.cityofchicago.org/Transportation/Taxi-Trips-2013-2023-/wrvz-psew). Il télécharge les trajets depuis l'API SODA, les dépose dans un datalake S3 (MinIO) en couches bronze, silver et gold avec PySpark, puis expose les agrégats dans PostgreSQL et un tableau de bord Streamlit. L'orchestration est assurée par Airflow et tout tourne en local avec Docker Compose.
 
 Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajets, 36,95 M USD de revenus, réconciliés à chaque couche. Sur une VM de 4 vCPU, le DAG complet prend environ 9 minutes, dont 5 de téléchargement.
@@ -266,7 +268,7 @@ Les rapports sont dans MinIO (`ops/quality/…`) et dans Postgres (`bi.silver_qu
 | **Streamlit** pour le tableau de bord | Léger, en Python, connecté aux vues `bi` comme n'importe quel outil BI. | Ce n'est pas un outil BI d'entreprise. Superset ou Metabase se brancheraient sur les mêmes vues. |
 | **`src/` monté dans les conteneurs** | Cycle de développement rapide, sans reconstruire l'image. | Pour la production, il faut installer le paquet dans l'image (le `pyproject.toml` est prêt). |
 | **Versions figées** (images, paquets, jars vérifiés par SHA-256), contraintes Airflow | Builds reproductibles, `pip check` propre. | Mises à jour à faire à la main. |
-| **Pas de CI pour l'instant** | Priorité au pipeline qui tourne et aux tests. | `make lint` et `make test` existent, il reste à les brancher sur GitHub Actions. |
+| **CI GitHub Actions** avec les commandes locales | La CI lance `make lint`, `make test` et `make quick`, exactement ce que lance un relecteur. | Les images sont reconstruites à chaque run, et le job de bout en bout dépend de la disponibilité de l'API SODA. |
 
 ## Ce que révèlent les données
 
@@ -288,6 +290,7 @@ Les rapports sont dans MinIO (`ops/quality/…`) et dans Postgres (`bi.silver_qu
   - intégrité du DAG.
 - Les tests silver ont été vérifiés par mutation : chaque bug introduit volontairement dans les règles de typage, de rejet et de réconciliation fait échouer le test correspondant.
 - `make lint` : ruff (pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify) et formatage.
+- **CI GitHub Actions**, à chaque pull request et sur main : lint et validation Compose, puis la suite de tests dans l'image, puis `make quick` de bout en bout contre l'API réelle, avec vérification des données publiées et du tableau de bord.
 - L'historique Git est découpé en petits commits, intégrés par pull requests.
 
 ## Configuration
@@ -311,7 +314,7 @@ Les secrets par défaut ne conviennent qu'à un usage local.
 ## Ce que j'aurais fait avec plus de temps
 
 1. **Passer à Airflow 3**, et à Spark 4 dans la foulée, avant la fin de maintenance de la branche 2.x. Il faudrait revalider le déclencheur (API v2) et les tests de reprise.
-2. **CI GitHub Actions** : lint, validation Compose, tests dans l'image, puis un run de bout en bout sur une petite fenêtre.
+2. **Une CI plus rapide et plus large** : cache des images entre les runs, et un run nocturne de bout en bout sur une fenêtre plus longue.
 3. **Installer le paquet dans l'image** au lieu de monter `src/`, figer les images par empreinte (digest), produire un fichier de verrouillage des dépendances, et faire tourner les conteneurs en lecture seule.
 4. **Une porte de qualité configurable** sur les taux de rejet et d'indicateurs (par exemple « plus de 2 % de rejets bloque la publication »), avec des seuils dans la configuration. Aujourd'hui la réconciliation bloque, mais les taux sont seulement mesurés.
 5. **Delta Lake ou Iceberg** pour silver et gold : écritures atomiques, historique, `MERGE`.
