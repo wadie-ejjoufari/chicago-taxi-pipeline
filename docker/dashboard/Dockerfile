@@ -1,4 +1,4 @@
-FROM python:3.12.12-slim
+FROM python:3.12.12-slim@sha256:f3fa41d74a768c2fce8016b98c191ae8c1bacd8f1152870a3f9f87d350920b7c
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -6,10 +6,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_SERVER_HEADLESS=true \
     STREAMLIT_CLIENT_TOOLBAR_MODE=viewer
 
-COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements.txt \
+COPY docker/dashboard/requirements.txt docker/dashboard/constraints.txt /tmp/
+RUN pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements.txt -c /tmp/constraints.txt \
     && pip check \
     && useradd --create-home --uid 10001 dashboard
+
+COPY dashboard/ /app/
 
 USER dashboard
 WORKDIR /app

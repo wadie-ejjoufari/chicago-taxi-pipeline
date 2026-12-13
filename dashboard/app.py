@@ -225,8 +225,8 @@ def quality_section(colors: dict) -> None:
             use_container_width=True,
         )
     with st.expander("Table view and recent runs"):
-        st.dataframe(flags, hide_index=True, use_container_width=True)
-        st.dataframe(frame(fetch("pipeline_runs")), hide_index=True, use_container_width=True)
+        st.dataframe(flags, hide_index=True, width="stretch")
+        st.dataframe(frame(fetch("pipeline_runs")), hide_index=True, width="stretch")
 
 
 def main() -> None:
@@ -325,12 +325,12 @@ def main() -> None:
     st.altair_chart(hourly_lines(hourly, colors), use_container_width=True)
 
     with st.expander("Table view"):
-        st.dataframe(days, hide_index=True, use_container_width=True)
-        st.dataframe(zones, hide_index=True, use_container_width=True)
-        st.dataframe(payments, hide_index=True, use_container_width=True)
+        st.dataframe(days, hide_index=True, width="stretch")
+        st.dataframe(zones, hide_index=True, width="stretch")
+        st.dataframe(payments, hide_index=True, width="stretch")
         st.dataframe(
             hourly.pivot(index="pickup_hour", columns="day_type", values="avg_trips_per_day"),
-            use_container_width=True,
+            width="stretch",
         )
 
     quality_section(colors)

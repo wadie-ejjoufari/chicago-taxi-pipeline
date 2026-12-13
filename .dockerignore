@@ -1,0 +1,10 @@
+*
+!pyproject.toml
+!src/
+!dags/
+!dashboard/
+!docker/airflow/requirements.txt
+!docker/dashboard/requirements.txt
+!docker/dashboard/constraints.txt
+**/__pycache__
+**/*.py[cod]

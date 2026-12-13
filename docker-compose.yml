@@ -1,9 +1,20 @@
 name: chicago-taxi
 
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
 x-airflow-common: &airflow-common
+  <<: *hardening
   image: chicago-taxi-airflow:local
   build:
-    context: docker/airflow
+    context: .
+    dockerfile: docker/airflow/Dockerfile
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-airflow}:${POSTGRES_PASSWORD:-airflow}@postgres:5432/${POSTGRES_DB:-airflow}
@@ -39,15 +50,13 @@ x-airflow-common: &airflow-common
     ANALYTICS_DB_USER: ${ANALYTICS_DB_USER:-analytics}
     ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
     BI_DB_USER: ${BI_DB_USER:-bi_reader}
-    PYTHONPATH: /opt/airflow/src
   volumes:
     - airflow-logs:/opt/airflow/logs
-    - ./dags:/opt/airflow/dags:ro
-    - ./src:/opt/airflow/src:ro
 
 services:
   postgres:
-    image: postgres:16.16-alpine
+    <<: *hardening
+    image: postgres:16.16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-airflow}
@@ -71,7 +80,8 @@ services:
       start_period: 10s
 
   minio:
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    <<: *hardening
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
@@ -90,7 +100,8 @@ services:
       start_period: 10s
 
   minio-init:
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    <<: *hardening
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     restart: "no"
     depends_on:
       minio:
@@ -148,9 +159,11 @@ services:
       start_period: 30s
 
   dashboard:
+    <<: *hardening
     image: chicago-taxi-dashboard:local
     build:
-      context: docker/dashboard
+      context: .
+      dockerfile: docker/dashboard/Dockerfile
     restart: unless-stopped
     depends_on:
       postgres:
@@ -163,8 +176,11 @@ services:
       BI_DB_PASSWORD: ${BI_DB_PASSWORD:-bi_reader}
     ports:
       - "127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"
-    volumes:
-      - ./dashboard:/app:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
 
 volumes:
   postgres-data:

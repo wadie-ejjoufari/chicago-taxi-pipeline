@@ -1,4 +1,4 @@
-FROM apache/airflow:2.11.2-python3.11
+FROM apache/airflow:2.11.2-python3.11@sha256:aac8468234dfa802c5ac4d6318bbf3b620793b55569ac230f584dc3c1f0ca49d
 
 USER root
 
@@ -14,7 +14,7 @@ USER airflow
 
 ARG AIRFLOW_VERSION=2.11.2
 ARG PYTHON_VERSION=3.11
-COPY requirements.txt /tmp/requirements.txt
+COPY docker/airflow/requirements.txt /tmp/requirements.txt
 RUN curl -fsSL "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt" \
         | grep -vE '^(pyspark|py4j)==' > /tmp/constraints.txt \
     && pip install --no-cache-dir "apache-airflow==${AIRFLOW_VERSION}" -r /tmp/requirements.txt -c /tmp/constraints.txt \
@@ -28,3 +28,10 @@ RUN set -eu; \
     fetch org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar 53f9ae03c681a30a50aa17524bd9790ab596b28481858e54efd989a826ed3a4a; \
     fetch com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar 873fe7cf495126619997bec21c44de5d992544aea7e632fdc77adb1a0915bae5; \
     fetch org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar 9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881
+
+COPY --chown=airflow:root pyproject.toml /opt/airflow/package/pyproject.toml
+COPY --chown=airflow:root src /opt/airflow/package/src
+RUN pip install --no-cache-dir --no-deps /opt/airflow/package \
+    && python -c "from taxi_pipeline.gold.zones import load_zones; load_zones()"
+
+COPY --chown=airflow:root dags /opt/airflow/dags

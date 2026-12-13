@@ -304,8 +304,8 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 | **Publication avec pyarrow** plutôt que Spark JDBC | Une seule transaction pour toutes les tables, ce que Spark JDBC ne permet pas. Pas de JVM, environ 2 s. | Les marts doivent tenir en mémoire, ce qui est le cas : ils grandissent avec le nombre de jours, pas de trajets. |
 | **Tables Postgres décrites en Python** | Une seule source pour DDL, INSERT et détection de dérive. Un test vérifie qu'elles correspondent aux colonnes Parquet. | Pas d'outil de migration : une dérive est détectée et bloque la publication, mais doit être migrée à la main. |
 | **Streamlit** pour le tableau de bord | Léger, en Python, connecté aux vues `bi` comme n'importe quel outil BI. | Ce n'est pas un outil BI d'entreprise. Superset ou Metabase se brancheraient sur les mêmes vues. |
-| **`src/` monté dans les conteneurs** | Cycle de développement rapide, sans reconstruire l'image. | Pour la production, il faut installer le paquet dans l'image (le `pyproject.toml` est prêt). |
-| **Versions figées** (images, paquets, jars vérifiés par SHA-256), contraintes Airflow | Builds reproductibles, `pip check` propre. | Mises à jour à faire à la main. |
+| **Code installé dans les images** (paquet `taxi_pipeline`, DAG, tableau de bord) | Images autonomes, qui tournent sans le dépôt à côté. | Chaque modification du code demande une reconstruction ; `make up` et `make run` la lancent, en quelques secondes grâce au cache. |
+| **Versions figées** : images par empreinte (digest), paquets, jars vérifiés par SHA-256, contraintes Airflow, arbre de dépendances du tableau de bord verrouillé | Builds reproductibles, `pip check` propre. | Les mises à jour passent par Dependabot, une fois par mois. |
 | **CI GitHub Actions** avec les commandes locales | La CI lance `make lint`, `make test` et `make quick`, exactement ce que lance un relecteur. | Les images sont reconstruites à chaque run, et le job de bout en bout dépend de la disponibilité de l'API SODA. |
 
 ## Ce que révèlent les données
@@ -321,7 +321,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 
 ## Tests et qualité du code
 
-- `make test` lance **209 tests** dans un projet Compose isolé (`chicago-taxi-test`). Celui-ci démarre son propre PostgreSQL sur un port aléatoire et se supprime à la fin, sans toucher la stack principale. Les tests couvrent :
+- `make test` lance **210 tests** dans un projet Compose isolé (`chicago-taxi-test`). Celui-ci démarre son propre PostgreSQL sur un port aléatoire et se supprime à la fin, sans toucher la stack principale. Les tests couvrent :
   - unitaires : réglages, client SODA (matrice de nouvelles tentatives), bronze avec un stockage en mémoire, porte de qualité, déclencheur ;
   - Spark : chaque raison de rejet, chaque indicateur, le départage des doublons, la frontière de minuit, la réconciliation, les marts, le job gold sur un vrai système de fichiers ;
   - PostgreSQL : publication, rollback, dérive de schéma, vues documentées, droits de `bi_reader`, requêtes du tableau de bord ;
@@ -355,7 +355,7 @@ Les secrets par défaut ne conviennent qu'à un usage local.
 
 1. **Passer à Airflow 3**, et à Spark 4 dans la foulée, avant la fin de maintenance de la branche 2.x. Il faudrait revalider le déclencheur (API v2) et les tests de reprise.
 2. **Une CI plus rapide et plus large** : cache des images entre les runs, et un run nocturne de bout en bout sur une fenêtre plus longue.
-3. **Installer le paquet dans l'image** au lieu de monter `src/`, figer les images par empreinte (digest), produire un fichier de verrouillage des dépendances, et faire tourner les conteneurs en lecture seule.
+3. **Secrets et ressources** : des secrets gérés (Docker secrets, Vault) plutôt que `.env` avec des valeurs par défaut, et des limites de mémoire et de CPU par service.
 4. **Une porte de qualité plus fine** : contrôler aussi les indicateurs jour par jour (aujourd'hui seuls les rejets le sont), comparer chaque jour à une moyenne glissante plutôt qu'à un seuil fixe, et alerter sur un simple avertissement.
 5. **Delta Lake ou Iceberg** pour silver et gold : écritures atomiques, historique, `MERGE`.
 6. **Planification incrémentale** : un run quotidien sur J-1 avec rattrapage, plutôt que des fenêtres déclenchées à la main.
@@ -382,6 +382,6 @@ Les secrets par défaut ne conviennent qu'à un usage local.
 ├── dashboard/                      application Streamlit et ses requêtes SQL
 ├── docker/                         images Airflow et dashboard, init Postgres et MinIO
 ├── docs/metrics.md                 définition des métriques et pièges des données
-├── tests/                          209 tests (unitaires, Spark, Postgres, DAG)
+├── tests/                          210 tests (unitaires, Spark, Postgres, DAG)
 ├── docker-compose.yml, Makefile, pyproject.toml, .env.example
 ```
