@@ -282,7 +282,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 - **Environ 11 % des trajets déclarent 0 mile.** Ils comptent dans les trajets et le revenu, pas dans la distance moyenne.
 - **Les pourboires en espèces ne sont presque jamais saisis** : le ratio pourboire/course vaut 0,001 en espèces contre 0,225 par carte. Il faut donc le lire par moyen de paiement.
 - **6 % des trajets n'ont pas de zone de prise en charge** (87 594), mais ils pèsent 9 % du revenu. Ils restent comptés dans une ligne `Unknown` plutôt que d'être écartés.
-- **Heure locale sans fuseau** : le 2023-03-12 (passage à l'heure d'été) n'a pas de 2 h du matin, donc ce jour-là `agg_hourly` compte 23 lignes.
+- **Heure locale sans fuseau** : le 2023-03-12 (passage à l'heure d'été) n'a pas de 2 h du matin, donc ce jour-là `agg_hourly` compte 23 lignes. Le jour du retour à l'heure d'hiver (en novembre), 1 h du matin regroupe deux heures réelles, et un trajet qui la traverse peut afficher une fin avant son début.
 - **Aucun rejet sur Q1 2023** : la source est bien formée sur cette période. Les problèmes de qualité apparaissent dans les indicateurs, pas dans les rejets.
 - **Pic de demande entre 16 h et 18 h** en semaine. La courbe du week-end est plus plate et plus tardive.
 

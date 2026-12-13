@@ -73,7 +73,7 @@ Between silver and gold, the `check_quality` task compares the reject rate (over
 
 ## Things to know when reading the numbers
 
-- **Local time.** SODA timestamps are Chicago wall-clock time with no time zone. `trip_date` and `pickup_hour` are local. On the DST spring-forward day (2023-03-12) there is no 2 am hour, so that day has 23 hourly rows.
+- **Local time.** SODA timestamps are Chicago wall-clock time with no time zone. `trip_date` and `pickup_hour` are local. On the DST spring-forward day (2023-03-12) there is no 2 am hour, so that day has 23 hourly rows. On the fall-back day in November, 1 am holds two real hours, and a trip that crosses it can show an end before its start, which flags it as `is_end_valid = false`.
 - **The 0.50 USD gap.** About 27% of Q1 trips have a total exactly 0.50 USD above fare + tips + tolls + extras, almost all paid by card or mobile. The dataset has no column for this charge. Revenue uses `trip_total`, so it is included; `is_amount_consistent` flags these trips.
 - **Cash tips.** Tips are rarely recorded for cash trips, so `tip_to_fare_ratio` is low overall. Read it per payment type in `payment_daily`.
 - **Distance zeros.** About 11% of trips report 0 miles. They count as trips and revenue but not in the average distance.

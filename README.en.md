@@ -282,7 +282,7 @@ The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgr
 - **About 11% of trips report 0 miles.** They count towards trips and revenue, but not towards average distance.
 - **Cash tips are almost never recorded**: the tip-to-fare ratio is 0.001 for cash against 0.225 for cards, so read it by payment type.
 - **6% of trips have no pickup zone** (87,594), yet they carry 9% of revenue. They stay counted in an `Unknown` row instead of being dropped.
-- **Local time without a time zone.** On 2023-03-12 (the switch to daylight saving time) there is no 2 a.m., so `agg_hourly` has 23 rows for that day.
+- **Local time without a time zone.** On 2023-03-12 (the switch to daylight saving time) there is no 2 a.m., so `agg_hourly` has 23 rows for that day. On the day the clocks go back (in November), 1 a.m. holds two real hours, and a trip that crosses it can show an end before its start.
 - **Zero rejects in Q1 2023.** The source is well formed for this period; the quality issues show up in the flags, not in the rejects.
 - **Demand peaks between 4 and 6 p.m.** on weekdays. The weekend curve is flatter and later.
 
