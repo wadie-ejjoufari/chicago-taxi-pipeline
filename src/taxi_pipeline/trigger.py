@@ -58,13 +58,14 @@ class AirflowApi:
             raise ApiError(0, str(exc)) from exc
 
 
-def build_conf(start: date, end: date, force: bool) -> dict:
+def build_conf(start: date, end: date, force: bool, enforce_quality: bool = True) -> dict:
     if end <= start:
         raise ValueError(f"--end {end} must be after --start {start}")
     return {
         "start_date": start.isoformat(),
         "end_date": end.isoformat(),
         "force_download": force,
+        "enforce_quality_gate": enforce_quality,
     }
 
 
@@ -125,7 +126,7 @@ def print_results(api: AirflowApi, run_id: str) -> None:
 
 
 def run(args: argparse.Namespace, api: AirflowApi) -> int:
-    conf = build_conf(args.start, args.end, args.force)
+    conf = build_conf(args.start, args.end, args.force, not args.quality_warn_only)
     dag = wait_until_ready(api, args.ready_timeout)
     if dag.get("is_paused"):
         api.call("PATCH", f"/dags/{DAG_ID}", {"is_paused": False})
@@ -171,6 +172,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--end", type=date.fromisoformat, default=date(2023, 4, 1), help="exclusive"
     )
     parser.add_argument("--force", action="store_true", help="re-download bronze days")
+    parser.add_argument(
+        "--quality-warn-only",
+        action="store_true",
+        help="log quality gate breaches instead of failing the run",
+    )
     parser.add_argument("--timeout", type=float, default=3600)
     parser.add_argument("--ready-timeout", type=float, default=300)
     parser.add_argument("--poll-seconds", type=float, default=10)

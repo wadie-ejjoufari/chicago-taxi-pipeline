@@ -47,6 +47,7 @@ def args(**overrides):
         "start": date(2023, 1, 2),
         "end": date(2023, 1, 5),
         "force": False,
+        "quality_warn_only": False,
         "timeout": 30,
         "ready_timeout": 30,
         "poll_seconds": 0,
@@ -62,7 +63,15 @@ def test_defaults_are_the_q1_2023_window():
         "start_date": "2023-01-01",
         "end_date": "2023-04-01",
         "force_download": False,
+        "enforce_quality_gate": True,
     }
+
+
+def test_quality_gate_can_be_set_to_warn_only():
+    parsed = parse_args(["--quality-warn-only"])
+
+    assert parsed.quality_warn_only is True
+    assert build_conf(parsed.start, parsed.end, False, False)["enforce_quality_gate"] is False
 
 
 def test_window_must_not_be_empty():
@@ -124,6 +133,7 @@ def test_successful_run_unpauses_triggers_and_reports(capsys):
         "start_date": "2023-01-02",
         "end_date": "2023-01-05",
         "force_download": True,
+        "enforce_quality_gate": True,
     }
     assert trigger["dag_run_id"].startswith("make__")
     out = capsys.readouterr().out
