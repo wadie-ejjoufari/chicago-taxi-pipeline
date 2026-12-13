@@ -40,7 +40,7 @@ Par défaut, le pipeline traite le **premier trimestre 2023** : 1 446 439 trajet
 
 ## Prérequis
 
-- **Docker** avec **Docker Compose v2.20 ou plus récent** (pour `up --wait`). Testé avec Docker 29 et Compose 2.40 sous Linux x86_64.
+- **Docker** avec **Docker Compose v2.20 ou plus récent** (pour `up --wait`). Testé avec Docker 29 et Compose 2.40.
 - **GNU make**, conseillé mais pas obligatoire (les commandes équivalentes sont données plus bas).
 - Environ **8 Go de RAM** et **10 Go de disque** libres pour Docker. Les images font environ 4 Go, et le trimestre occupe environ 760 Mo dans MinIO.
 - Un **accès Internet sortant** vers `data.cityofchicago.org` (API SODA), Docker Hub, PyPI et Maven Central au premier build.
@@ -63,7 +63,7 @@ make run
 3. affiche la progression, puis le résumé de chaque étape : lignes bronze, réconciliation silver, porte de qualité, contrôles gold, lignes publiées ;
 4. se termine avec le code 0 si le run réussit, 1 s'il échoue (en listant les tâches en échec), 2 en cas de délai dépassé.
 
-Durées mesurées depuis un clone neuf, sur une VM Linux de 4 vCPU : 82 s pour construire les images (images de base déjà téléchargées), puis 636 s pour `make run`, dont 541 s de DAG.
+Durées mesurées depuis un clone neuf, sur une VM de 4 vCPU : 82 s pour construire les images (images de base déjà téléchargées), puis 636 s pour `make run`, dont 541 s de DAG.
 
 Le fichier `.env` est facultatif : chaque variable a une valeur par défaut. Pour changer un port ou un mot de passe, copiez `.env.example` vers `.env` et modifiez-le.
 

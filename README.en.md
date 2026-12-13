@@ -40,7 +40,7 @@ By default it processes **Q1 2023**: 1,446,439 trips and USD 36.95M of revenue, 
 
 ## Prerequisites
 
-- **Docker** with **Docker Compose v2.20 or later** (for `up --wait`). Tested with Docker 29 and Compose 2.40 on Linux x86_64.
+- **Docker** with **Docker Compose v2.20 or later** (for `up --wait`). Tested with Docker 29 and Compose 2.40.
 - **GNU make**, recommended but optional (the equivalent commands are listed below).
 - About **8 GB of RAM** and **10 GB of disk** free for Docker. The images take about 4 GB, and the quarter takes about 760 MB in MinIO.
 - **Outbound Internet access** to `data.cityofchicago.org` (SODA API), plus Docker Hub, PyPI and Maven Central for the first build.
@@ -63,7 +63,7 @@ make run
 3. prints progress, then each stage's summary: bronze rows, silver reconciliation, quality gate, gold checks, published rows;
 4. exits with 0 on success, 1 on failure (listing the failed tasks), and 2 on timeout.
 
-Measured from a fresh clone on a 4-vCPU Linux VM: 82 s to build the images (base images already pulled), then 636 s for `make run`, 541 s of which are the DAG.
+Measured from a fresh clone on a 4-vCPU VM: 82 s to build the images (base images already pulled), then 636 s for `make run`, 541 s of which are the DAG.
 
 `.env` is optional because every variable has a default. To change a port or a password, copy `.env.example` to `.env` and edit it.
 
