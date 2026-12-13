@@ -84,8 +84,8 @@ DEFAULT_MAX_DAY_REJECT_RATE = 0.05
 DEFAULT_FLAG_LIMITS = {
     "invalid_duration": 0.05,
     "invalid_distance": 0.20,
-    "invalid_end": 0.05,
-    "implausible_speed": 0.05,
+    "invalid_end": 0.01,
+    "implausible_speed": 0.01,
     "amount_outlier": 0.001,
     "inconsistent_amount": 0.40,
     "unknown_pickup": 0.15,
