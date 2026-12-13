@@ -38,10 +38,15 @@ def test_silver_runs_after_bronze_is_complete(dag_bag):
     assert dag.get_task("build_silver").upstream_task_ids == {"plan_days", "bronze_summary"}
 
 
-def test_gold_runs_after_silver(dag_bag):
+def test_quality_gate_runs_between_silver_and_gold(dag_bag):
     dag = dag_bag.dags["chicago_taxi_pipeline"]
 
-    assert dag.get_task("build_gold").upstream_task_ids == {"plan_days", "build_silver"}
+    assert dag.get_task("check_quality").upstream_task_ids == {"build_silver"}
+    assert dag.get_task("build_gold").upstream_task_ids == {"plan_days", "check_quality"}
+
+
+def test_quality_gate_is_enforced_by_default(dag_bag):
+    assert dag_bag.dags["chicago_taxi_pipeline"].params["enforce_quality_gate"] is True
 
 
 def test_publish_runs_after_gold(dag_bag):

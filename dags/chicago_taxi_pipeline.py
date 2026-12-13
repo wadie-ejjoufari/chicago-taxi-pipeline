@@ -47,6 +47,9 @@ def run_spark_job(job, layer: str, days: list[str], run_id: str, fatal: tuple) -
         "start_date": Param(DEFAULT_START, type="string", format="date"),
         "end_date": Param(DEFAULT_END, type="string", format="date", description="exclusive"),
         "force_download": Param(False, type="boolean"),
+        "enforce_quality_gate": Param(
+            True, type="boolean", description="false logs quality breaches without failing"
+        ),
     },
     default_args={
         "retries": 2,
@@ -123,6 +126,33 @@ def chicago_taxi_pipeline():
             "report_key": report_key(run_id),
         }
 
+    @task(execution_timeout=timedelta(minutes=5))
+    def check_quality(run_id: str | None = None, params: dict | None = None) -> dict:
+        from taxi_pipeline.quality_gate import (
+            MissingSilverReportError,
+            QualityGateError,
+            report_key,
+            run_gate,
+        )
+        from taxi_pipeline.settings import Settings
+        from taxi_pipeline.storage import S3Store
+
+        settings = Settings.from_env()
+        try:
+            report = run_gate(
+                S3Store(settings.s3),
+                run_id,
+                settings.quality,
+                enforce=bool(params.get("enforce_quality_gate", True)),
+            )
+        except (MissingSilverReportError, QualityGateError) as exc:
+            raise AirflowFailException(str(exc)) from exc
+        return {
+            "status": report["status"],
+            "failed_checks": report["failed_checks"],
+            "report_key": report_key(run_id),
+        }
+
     @task(execution_timeout=timedelta(minutes=30))
     def build_gold(days: list[str], run_id: str | None = None) -> dict:
         from taxi_pipeline.gold.job import GoldReconciliationError, report_key, run_gold
@@ -160,7 +190,8 @@ def chicago_taxi_pipeline():
 
     days = plan_days()
     bronze = bronze_summary(ingest_bronze_day.expand(day=days))
-    bronze >> build_silver(days) >> build_gold(days) >> publish_postgres(days)
+    gate = check_quality()
+    bronze >> build_silver(days) >> gate >> build_gold(days) >> publish_postgres(days)
 
 
 chicago_taxi_pipeline()
