@@ -262,8 +262,8 @@ Any error rolls the whole thing back.
 | Crash during a forced download | The manifest still points to the previous, complete attempt, so valid data stays in place. The unfinished attempt is deleted by the day's next successful ingest. |
 | Abnormal reject or flag rates | The quality gate fails before gold, naming each check that is over its limit, so nothing is published. Its report is written before the failure. |
 | Rows lost between layers | The task fails (bronze ≠ clean + rejects, or gold ≠ silver), and the report is written before the failure. |
-| Failure in the middle of the publish | Full rollback. Postgres keeps the previous version. |
-| Scheduler killed | `restart: unless-stopped` restarts it, and Airflow requeues orphaned tasks. |
+| Crash in the middle of the publish (tested: scheduler killed while the four marts were already rewritten in the open transaction) | Full rollback: the published rows are identical before and after. The automatic retry then publishes normally. |
+| Scheduler killed mid-task (tested: `kill -9` during `build_silver`) | Docker restarts the container (`restart: unless-stopped`). Airflow spots the orphaned task after about 5 minutes without a heartbeat and retries it; the run then succeeds. |
 | Invalid window (reversed, empty, more than 366 days) | Refused before any processing. |
 
 The silver, gate and gold reports are in MinIO (`ops/quality/…`) and in Postgres (`ops.quality_reports`, `bi.silver_quality_runs`, `bi.pipeline_runs`). The dashboard shows them in its *Data quality* section.

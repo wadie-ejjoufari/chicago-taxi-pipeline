@@ -262,8 +262,8 @@ La moindre erreur annule tout.
 | Panne pendant un téléchargement forcé | Le manifeste pointe toujours vers la tentative précédente, complète, donc les données valides restent en place. La tentative inachevée est supprimée à la prochaine ingestion réussie du jour. |
 | Taux de rejets ou d'indicateurs anormal | La porte de qualité échoue avant gold, en nommant chaque contrôle dépassé : rien n'est publié. Son rapport est écrit avant l'échec. |
 | Lignes perdues entre couches | La tâche échoue (bronze ≠ propres + rejets, ou gold ≠ silver), et le rapport est écrit avant l'échec. |
-| Échec au milieu de la publication | Rollback complet. Postgres garde la version précédente. |
-| Planificateur tué | `restart: unless-stopped` le relance. Airflow remet les tâches orphelines en file. |
+| Panne au milieu de la publication (testé : planificateur tué alors que les quatre marts étaient déjà réécrits dans la transaction ouverte) | Rollback complet : les lignes publiées sont identiques avant et après. La relance automatique publie ensuite normalement. |
+| Planificateur tué en pleine tâche (testé : `kill -9` pendant `build_silver`) | Docker relance le conteneur (`restart: unless-stopped`). Airflow repère la tâche orpheline après environ 5 minutes sans signal de vie et la relance ; le run se termine avec succès. |
 | Fenêtre invalide (inversée, vide, plus de 366 jours) | Refusée avant tout traitement. |
 
 Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et dans Postgres (`ops.quality_reports`, `bi.silver_quality_runs`, `bi.pipeline_runs`). Le tableau de bord les affiche dans sa section *Data quality*.
