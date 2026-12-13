@@ -13,7 +13,13 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 DAG_ID = "chicago_taxi_pipeline"
-SUMMARY_TASKS = ("bronze_summary", "build_silver", "build_gold", "publish_postgres")
+SUMMARY_TASKS = (
+    "bronze_summary",
+    "build_silver",
+    "check_quality",
+    "build_gold",
+    "publish_postgres",
+)
 FAILED_STATES = {"failed", "upstream_failed"}
 FINAL_STATES = {"success", "failed"}
 
