@@ -198,81 +198,13 @@ Chaque vue et chaque colonne porte un `COMMENT ON` : `\d+ bi.daily_kpis` dans `m
 
 ## Ce que fait chaque couche
 
-### Bronze : brut, partitionné, non modifié
+La version courte. Le détail (étapes du manifeste, règles de typage, chaque raison de rejet et chaque indicateur, contrôles et limites de la porte, étapes de la publication) est dans [docs/layers.md](docs/layers.md).
 
-Pour chaque jour, la tâche :
-
-1. interroge `count(*)` ;
-2. télécharge les pages CSV telles que l'API les renvoie dans un préfixe `attempt=<id>`, en vérifiant l'en-tête de chaque page ;
-3. compare le total au `count(*)` ;
-4. écrit `_manifest.json` en dernier : clés, nombre de lignes, octets et SHA-256 de chaque page, plus la requête source ;
-5. supprime seulement ensuite les tentatives précédentes.
-
-Un jour déjà présent est sauté, sauf avec `force_download`. Même dans ce cas, les données valides ne sont jamais supprimées avant que leur remplaçante soit complète.
-
-### Silver : typé, dédupliqué, contrôlé
-
-Spark relit uniquement les fichiers listés dans les manifestes, avec un schéma explicite et `FAILFAST`.
-
-- **Typage strict** : horodatages en `TIMESTAMP_NTZ` (heure locale de Chicago), entiers et montants validés par expression régulière avant conversion. `"7.6"` ne devient pas `7`, `"47.004"` n'est pas arrondi : ces valeurs sont rejetées. Montants en `decimal(10,2)`.
-- **Rejets** vers une table dédiée, avec la liste des raisons et la ligne brute :
-  - identifiant ou début manquant ;
-  - valeur illisible ;
-  - début hors du jour de la partition ;
-  - montant négatif ;
-  - doublon de `trip_id`. Le départage est déterministe : la tentative la plus ancienne, puis le fichier, puis le hash de la ligne.
-- **Indicateurs de qualité** conservés sur les lignes propres, sans les écarter :
-  - durée de 1 s à 6 h ;
-  - distance de plus de 0 à 100 miles ;
-  - fin après le début ;
-  - vitesse de 80 mph au plus ;
-  - montant d'au moins 1 000 USD ;
-  - total cohérent avec ses composantes ;
-  - zone de prise en charge connue.
-- **Réconciliation** : pour chaque jour, bronze = propres + rejetées. Sinon la tâche échoue, après avoir écrit son rapport.
-
-### Porte de qualité
-
-La tâche `check_quality` relit le rapport silver, sans Spark, et compare chaque taux à une limite. Si une limite est dépassée, le run échoue avant gold : rien n'est publié. Le rapport de la porte (`ops/quality/gate/…`) liste chaque contrôle, sa valeur, sa limite et son résultat. Il est publié dans `ops.quality_reports`, et son statut apparaît dans `bi.pipeline_runs` et sur le tableau de bord.
-
-| Contrôle | Ce qui est mesuré | Q1 2023 | Limite par défaut |
-|---|---|---|---|
-| `reject_rate` | lignes rejetées / lignes bronze, sur la fenêtre | 0 % | 1 % |
-| `worst_day_reject_rate` | le même taux, sur le pire jour | 0 % | 5 % |
-| `invalid_duration` | trajets propres de durée manquante, nulle ou de plus de 6 h | 2,07 % | 5 % |
-| `invalid_distance` | distance manquante, nulle ou de plus de 100 miles | 10,67 % | 20 % |
-| `invalid_end` | fin manquante ou avant le début | 0,003 % | 1 % |
-| `implausible_speed` | plus de 80 mph | 0,08 % | 1 % |
-| `amount_outlier` | course ou total d'au moins 1 000 USD | 0,002 % | 0,1 % |
-| `inconsistent_amount` | total différent de la somme de ses composantes | 27,06 % | 40 % |
-| `unknown_pickup` | zone de prise en charge inconnue | 6,06 % | 15 % |
-
-Chaque limite est au moins deux fois au-dessus de la valeur de Q1 : la porte détecte une source qui se dégrade, pas le bruit normal. Chacune se règle par variable d'environnement (voir [Configuration](#configuration)). Pour explorer une autre période sans être bloqué, `make run QUALITY=warn` (ou le paramètre `enforce_quality_gate=false`) journalise les dépassements, marque la porte `warned` et laisse le run continuer.
-
-### Gold : marts métier
-
-| Table | Grain | Contenu |
-|---|---|---|
-| `agg_daily` | jour | trajets, revenu (somme de `trip_total`), revenu hors valeurs aberrantes, composantes, revenu par trajet, durée et distance moyennes, compteurs d'exclusions |
-| `agg_zone_daily` | jour × zone de prise en charge | mêmes métriques, rang parmi les zones connues, part du jour, ligne `Unknown` |
-| `agg_hourly` | jour × heure | mêmes métriques |
-| `agg_payment_daily` | jour × moyen de paiement | mêmes métriques |
-| `dim_zone` | zone | les 77 *community areas* officielles, issues du jeu de données de la Ville |
-
-Toutes les tables partagent une seule définition des métriques. Les moyennes de durée et de distance n'utilisent que les trajets valides pour ce critère. Avant publication, chaque table est comparée à silver, jour par jour : mêmes trajets, même revenu au centime près, aucune clé en double.
-
-### Exposition
-
-La publication relit le gold de la fenêtre avec `pyarrow`, sans Spark. Elle écrit ensuite dans PostgreSQL en **une seule transaction**, sous verrou consultatif :
-
-1. DDL idempotent ;
-2. détection de dérive de colonnes ;
-3. `dim_zone` en upsert ;
-4. pour chaque mart, `DELETE` puis `INSERT` des jours de la fenêtre seulement, puis vérification des lignes, trajets et revenus stockés ;
-5. recréation des vues `bi` et des droits ;
-6. enregistrement des rapports de qualité et du run.
-
-La moindre erreur annule tout.
+- **Bronze** : CSV brut par jour, tel que l'API le renvoie, vérifié contre `count(*)`. Le manifeste, écrit en dernier, est le point de validation.
+- **Silver** : typage strict, rejets avec leurs raisons, dédoublonnage sur `trip_id`, et 7 indicateurs de qualité qui n'écartent jamais une ligne. Chaque jour se réconcilie : bronze = propres + rejetées.
+- **Porte de qualité** : 9 taux comparés à des limites fixées au moins deux fois au-dessus de leurs valeurs de Q1. Un dépassement arrête le run avant gold.
+- **Gold** : 4 marts journaliers et `dim_zone`, chacun vérifié contre silver au centime près.
+- **Exposition** : une seule transaction PostgreSQL sous verrou consultatif : toute erreur annule l'ensemble.
 
 ## Fiabilité : re-run, reprise, réconciliation
 
@@ -334,23 +266,7 @@ Les rapports silver, de la porte et gold sont dans MinIO (`ops/quality/…`) et 
 
 ## Configuration
 
-Toutes les variables ont une valeur par défaut. [`.env.example`](.env.example) les liste toutes.
-
-| Variable | Défaut | Rôle |
-|---|---|---|
-| `SODA_APP_TOKEN` | vide | Jeton applicatif SODA, facultatif (limite de débit plus haute) |
-| `SODA_PAGE_SIZE` | 50000 | Lignes par page (maximum 50 000) |
-| `SODA_TIMEOUT_SECONDS`, `SODA_COUNT_TIMEOUT_SECONDS`, `SODA_MAX_ATTEMPTS` | 120, 60, 5 | Délais et nombre de tentatives |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | airflow | Base de métadonnées Airflow |
-| `AIRFLOW_ADMIN_USER`, `AIRFLOW_ADMIN_PASSWORD` | admin, admin | Compte Airflow |
-| `AIRFLOW_FERNET_KEY`, `AIRFLOW_WEBSERVER_SECRET_KEY` | valeurs de développement | Chiffrement des connexions et sessions Airflow |
-| `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `LAKE_BUCKET` | minioadmin, minioadmin, lake | Datalake |
-| `ANALYTICS_DB_*`, `BI_DB_USER`, `BI_DB_PASSWORD` | analytics, bi_reader | Base d'exposition et rôle en lecture seule |
-| `QUALITY_MAX_REJECT_RATE`, `QUALITY_MAX_DAY_REJECT_RATE` | 0.01, 0.05 | Part maximale de rejets, sur la fenêtre et sur le pire jour |
-| `QUALITY_MAX_<CONTRÔLE>_RATE` | voir [la porte de qualité](#porte-de-qualité) | Part maximale de trajets propres touchés par chaque indicateur, par exemple `QUALITY_MAX_UNKNOWN_PICKUP_RATE` |
-| `*_HOST_PORT` | 8080, 9000, 9001, 5433, 8501 | Ports publiés sur 127.0.0.1 |
-
-Les secrets par défaut ne conviennent qu'à un usage local.
+Toutes les variables ont une valeur par défaut : [`.env.example`](.env.example) les liste toutes, et [docs/configuration.md](docs/configuration.md) décrit chacune. Les secrets par défaut ne conviennent qu'à un usage local.
 
 ## Ce que j'aurais fait avec plus de temps
 
