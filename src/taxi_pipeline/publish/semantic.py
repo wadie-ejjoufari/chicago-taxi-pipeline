@@ -281,7 +281,7 @@ WHERE q.layer = 'silver'""",
     ),
     View(
         name="pipeline_runs",
-        comment="Each publish to Postgres, with the silver and gold report status of that run.",
+        comment="Each publish to Postgres, with the silver, gate and gold status of that run.",
         sql="""
 SELECT p.run_id,
        p.window_start,
@@ -289,9 +289,11 @@ SELECT p.run_id,
        p.published_at,
        (p.row_counts ->> 'agg_daily')::integer AS published_days,
        s.status AS silver_status,
+       q.status AS quality_gate_status,
        g.status AS gold_status
 FROM {ops}.publish_runs p
 LEFT JOIN {ops}.quality_reports s ON s.run_id = p.run_id AND s.layer = 'silver'
+LEFT JOIN {ops}.quality_reports q ON q.run_id = p.run_id AND q.layer = 'gate'
 LEFT JOIN {ops}.quality_reports g ON g.run_id = p.run_id AND g.layer = 'gold'""",
         columns={
             "run_id": "Airflow run id.",
@@ -300,6 +302,7 @@ LEFT JOIN {ops}.quality_reports g ON g.run_id = p.run_id AND g.layer = 'gold'"""
             "published_at": "When the publish transaction committed (UTC).",
             "published_days": "Days of the window that had trips.",
             "silver_status": "Status of the silver report of the run.",
+            "quality_gate_status": "passed, or warned when breaches were logged without failing.",
             "gold_status": "Status of the gold report of the run.",
         },
     ),

@@ -63,6 +63,7 @@ def test_publish_loads_every_mart_and_the_run_records(gold_lake, pg):
         f" WHERE z.trip_date = '{DAY_2}'",
     ) == [("Loop", "Loop")]
     assert query(conn, f"SELECT layer, status FROM {catalog.ops}.quality_reports ORDER BY 1") == [
+        ("gate", "warned"),
         ("gold", "ok"),
         ("silver", "ok"),
     ]
@@ -215,9 +216,9 @@ def test_bi_views_compute_the_kpis(gold_lake, pg):
     ) == [("run-1", "ok", 6, 5, 1, Decimal("0.166667"), 0)]
     assert query(
         conn,
-        "SELECT run_id, window_start, window_end, published_days, silver_status, gold_status"
-        f" FROM {bi}.pipeline_runs",
-    ) == [("run-1", DAY_1, date(2023, 1, 4), 2, "ok", "ok")]
+        "SELECT run_id, window_start, window_end, published_days, silver_status,"
+        f" quality_gate_status, gold_status FROM {bi}.pipeline_runs",
+    ) == [("run-1", DAY_1, date(2023, 1, 4), 2, "ok", "warned", "ok")]
     assert query(
         conn,
         f"SELECT first_trip_date, last_trip_date, days, trips, revenue_usd FROM {bi}.data_coverage",

@@ -31,6 +31,10 @@ FLAG_LABELS = {
     "invalid_end_trips": "End missing or before start",
     "amount_outlier_trips": "Fare or total of 1,000 USD or more",
 }
+GATE_LABELS = {
+    "passed": "✅ **Quality gate passed**: reject and flag rates are within their limits.",
+    "warned": "⚠️ **Quality gate breached**: limits were exceeded but not enforced on this run.",
+}
 
 
 def theme() -> dict:
@@ -186,6 +190,9 @@ def quality_section(colors: dict) -> None:
         st.markdown(
             f"**{label}**: bronze = clean + rejected on every day of run `{report['run_id']}`."
         )
+        runs = fetch("pipeline_runs")
+        gate = runs[0].get("quality_gate_status") if runs else None
+        st.markdown(GATE_LABELS.get(gate, "Quality gate: not recorded for this run."))
         st.metric("Rows downloaded", number(report["bronze_rows"]))
         st.metric("Rejected", number(report["rejected_rows"]))
         st.caption(f"{float(report['reject_rate'] or 0):.3%} of downloaded rows")
